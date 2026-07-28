@@ -105,6 +105,16 @@ export type ProxySettings = {
   error?: string;
 };
 
+export type ExportKind = "publish" | "source";
+
+export type WebsiteExport = {
+  filePath: string;
+  bytes: number;
+  kind: ExportKind;
+  projectName: string;
+  createdAt: string;
+};
+
 export type VibeApi = {
   selectProject: () => Promise<IpcResult<{ project: ProjectInfo }>>;
   createProject: (
@@ -163,10 +173,25 @@ export type VibeApi = {
       settings: ProxySettings;
     }>
   >;
+  exportWebsite: (
+    root: string,
+    kind: ExportKind
+  ) => Promise<
+    IpcResult<{
+      exported: WebsiteExport;
+    }>
+  >;
+  showExportInFolder: (filePath: string) => Promise<IpcResult>;
   onCodexActivity: (callback: (activity: Activity) => void) => () => void;
   onPreviewLog: (callback: (payload: { text: string }) => void) => () => void;
   onInstallProgress: (
     callback: (payload: { text: string }) => void
+  ) => () => void;
+  onExportProgress: (
+    callback: (payload: {
+      stage: "prepare" | "build" | "zip" | "done";
+      text: string;
+    }) => void
   ) => () => void;
 };
 

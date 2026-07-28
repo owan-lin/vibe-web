@@ -10,13 +10,15 @@ import {
 import type {
   Activity,
   ElementSelection,
+  ExportKind,
   IpcResult,
   ProjectInfo,
   ProjectTreeNode,
   ProxySettings,
   RuntimeOutline,
   RuntimeOutlineNode,
-  Snapshot
+  Snapshot,
+  WebsiteExport
 } from "./types";
 
 type IconName =
@@ -27,6 +29,7 @@ type IconName =
   | "clock"
   | "code"
   | "cursor"
+  | "download"
   | "folder"
   | "layers"
   | "plus"
@@ -49,6 +52,12 @@ const iconPaths: Record<IconName, ReactNode> = {
   ),
   code: <path d="m8 9-3 3 3 3m8-6 3 3-3 3m-2-9-4 12" />,
   cursor: <path d="m5 3 13 9-6 1-3 6L5 3Z" />,
+  download: (
+    <>
+      <path d="M12 3v12m-4-4 4 4 4-4" />
+      <path d="M5 19h14" />
+    </>
+  ),
   folder: (
     <path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7Z" />
   ),
@@ -472,6 +481,169 @@ function ProxyDialog({
   );
 }
 
+function formatBytes(bytes: number) {
+  if (bytes < 1024) return `${bytes} B`;
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+  return `${(bytes / 1024 / 1024).toFixed(1)} MB`;
+}
+
+function ExportDialog({
+  busy,
+  exported,
+  framework,
+  logs,
+  onClose,
+  onReveal,
+  onStart
+}: {
+  busy: boolean;
+  exported: WebsiteExport | null;
+  framework: ProjectInfo["framework"];
+  logs: string[];
+  onClose: () => void;
+  onReveal: (filePath: string) => void;
+  onStart: (kind: ExportKind) => void;
+}) {
+  const publishSupported = framework.id !== "next";
+  const [kind, setKind] = useState<ExportKind>(
+    publishSupported ? "publish" : "source"
+  );
+
+  return (
+    <div className="modal-backdrop" role="presentation">
+      <div className="modal modal--export">
+        <div className="modal-header">
+          <span className="modal-icon">
+            <Icon name={exported ? "check" : "download"} />
+          </span>
+          <div>
+            <h2>{exported ? "网站已经导出" : "导出网站"}</h2>
+            <p>
+              {exported
+                ? "ZIP 可以保存、传给别人或上传到网站托管平台。"
+                : "选择你这次需要交付的内容。"}
+            </p>
+          </div>
+          <button
+            aria-label="关闭"
+            className="icon-button"
+            disabled={busy}
+            onClick={onClose}
+            type="button"
+          >
+            <Icon name="x" />
+          </button>
+        </div>
+
+        {exported ? (
+          <div className="export-success">
+            <span className="export-success-mark">
+              <Icon name="check" size={28} />
+            </span>
+            <strong>
+              {exported.kind === "publish" ? "最终网站 ZIP" : "网站源码 ZIP"}
+            </strong>
+            <p title={exported.filePath}>{exported.filePath}</p>
+            <div>
+              <span>{formatBytes(exported.bytes)}</span>
+              <span>·</span>
+              <span>{new Date(exported.createdAt).toLocaleString("zh-CN")}</span>
+            </div>
+            <button
+              className="primary-action primary-action--small"
+              onClick={() => onReveal(exported.filePath)}
+              type="button"
+            >
+              <Icon name="folder" />
+              在文件夹中显示
+            </button>
+          </div>
+        ) : (
+          <>
+            <div className="export-options">
+              <button
+                className={`export-option ${kind === "publish" ? "is-active" : ""}`}
+                disabled={!publishSupported || busy}
+                onClick={() => setKind("publish")}
+                type="button"
+              >
+                <span className="export-option-icon">
+                  <Icon name="sparkles" />
+                </span>
+                <span>
+                  <strong>
+                    发布版网站
+                    <em>推荐</em>
+                  </strong>
+                  <small>
+                    {publishSupported
+                      ? framework.id === "static"
+                        ? "整理 HTML、CSS、图片等最终文件，生成可分享 ZIP"
+                        : "自动执行生产构建，再把 dist 发布目录压缩为 ZIP"
+                      : "Next.js 静态发布将在后续版本支持"}
+                  </small>
+                </span>
+                <span className="export-check">
+                  {kind === "publish" ? <Icon name="check" size={13} /> : null}
+                </span>
+              </button>
+              <button
+                className={`export-option ${kind === "source" ? "is-active" : ""}`}
+                disabled={busy}
+                onClick={() => setKind("source")}
+                type="button"
+              >
+                <span className="export-option-icon export-option-icon--source">
+                  <Icon name="code" />
+                </span>
+                <span>
+                  <strong>源码备份</strong>
+                  <small>
+                    保存可继续开发的工程；排除 .env、密钥、依赖、Git 和缓存
+                  </small>
+                </span>
+                <span className="export-check">
+                  {kind === "source" ? <Icon name="check" size={13} /> : null}
+                </span>
+              </button>
+            </div>
+            {busy ? (
+              <div className="export-progress">
+                <div className="export-progress-title">
+                  <span className="spinner spinner--dark" />
+                  <strong>正在生成导出文件</strong>
+                </div>
+                <div className="export-log">
+                  {logs.slice(-6).map((line, index) => (
+                    <span key={`${index}-${line}`}>{line}</span>
+                  ))}
+                </div>
+              </div>
+            ) : (
+              <div className="export-note">
+                <Icon name="check" size={14} />
+                导出不会修改你的源代码；发布版构建产物会留在项目原有输出目录。
+              </div>
+            )}
+            <div className="modal-footer">
+              <span>下一步选择 ZIP 的保存位置</span>
+              <button
+                className="primary-action primary-action--small"
+                disabled={busy}
+                onClick={() => onStart(kind)}
+                type="button"
+              >
+                {busy ? <span className="spinner" /> : <Icon name="download" />}
+                {busy ? "正在导出…" : "选择位置并导出"}
+              </button>
+            </div>
+          </>
+        )}
+      </div>
+    </div>
+  );
+}
+
 function SnapshotDrawer({
   busyId,
   onClose,
@@ -569,9 +741,14 @@ export default function App() {
   const [needsInstall, setNeedsInstall] = useState(false);
   const [showCreate, setShowCreate] = useState(false);
   const [showProxy, setShowProxy] = useState(false);
+  const [showExport, setShowExport] = useState(false);
   const [showSnapshots, setShowSnapshots] = useState(false);
   const [proxySettings, setProxySettings] = useState<ProxySettings | null>(null);
   const [savingProxy, setSavingProxy] = useState(false);
+  const [exporting, setExporting] = useState(false);
+  const [exportLogs, setExportLogs] = useState<string[]>([]);
+  const [exportedWebsite, setExportedWebsite] =
+    useState<WebsiteExport | null>(null);
   const [restoringId, setRestoringId] = useState("");
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
@@ -599,10 +776,17 @@ export default function App() {
       const clean = text.trim();
       if (clean) addActivity({ type: "status", text: clean });
     });
+    const offExport = window.vibe.onExportProgress(({ text }) => {
+      const clean = text.replace(/\x1b\[[0-9;]*m/g, "").trim();
+      if (clean) {
+        setExportLogs((current) => [...current, clean].slice(-30));
+      }
+    });
     return () => {
       offCodex();
       offPreview();
       offInstall();
+      offExport();
     };
   }, [addActivity]);
 
@@ -789,6 +973,40 @@ export default function App() {
     }
   }
 
+  function openExport() {
+    setExportLogs([]);
+    setExportedWebsite(null);
+    setShowExport(true);
+  }
+
+  async function exportWebsite(kind: ExportKind) {
+    if (!project || exporting) return;
+    setExporting(true);
+    setError("");
+    setExportLogs([
+      kind === "publish" ? "准备生成最终网站…" : "准备整理网站源码…"
+    ]);
+    try {
+      const result = await window.vibe.exportWebsite(project.root, kind);
+      if (!result.ok) {
+        setError(result.error);
+        if (result.details) {
+          setExportLogs((current) => [...current, result.details!]);
+        }
+        return;
+      }
+      if (result.canceled || !result.exported) return;
+      setExportedWebsite(result.exported);
+      setNotice(
+        result.exported.kind === "publish"
+          ? "最终网站 ZIP 已生成"
+          : "网站源码 ZIP 已生成"
+      );
+    } finally {
+      setExporting(false);
+    }
+  }
+
   function selectOutlineNode(node: RuntimeOutlineNode) {
     const webview = webviewRef.current;
     if (!webview) return;
@@ -942,6 +1160,14 @@ export default function App() {
             : proxySettings?.effectiveUrl
               ? `代理 ${new URL(proxySettings.effectiveUrl).port}`
               : "Codex 直连"}
+        </button>
+        <button
+          className="topbar-button topbar-button--export"
+          onClick={openExport}
+          type="button"
+        >
+          <Icon name="download" size={16} />
+          导出网站
         </button>
         <button
           className="topbar-button"
@@ -1307,6 +1533,17 @@ export default function App() {
           onClose={() => setShowSnapshots(false)}
           onRestore={restoreSnapshot}
           snapshots={snapshots}
+        />
+      ) : null}
+      {showExport ? (
+        <ExportDialog
+          busy={exporting}
+          exported={exportedWebsite}
+          framework={project.framework}
+          logs={exportLogs}
+          onClose={() => setShowExport(false)}
+          onReveal={(filePath) => window.vibe.showExportInFolder(filePath)}
+          onStart={exportWebsite}
         />
       ) : null}
       {showProxy && proxySettings ? (

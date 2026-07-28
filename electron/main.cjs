@@ -7,6 +7,7 @@ const { PreviewManager } = require("./lib/preview-manager.cjs");
 const { scanProject } = require("./lib/project-scanner.cjs");
 const { SnapshotService } = require("./lib/snapshot-service.cjs");
 const { ProxySettingsService } = require("./lib/proxy-settings.cjs");
+const { ExportService, safeFileName } = require("./lib/export-service.cjs");
 
 let mainWindow = null;
 let activeProject = null;
@@ -14,6 +15,8 @@ let previewManager = null;
 let snapshotService = null;
 let codexService = null;
 let proxySettingsService = null;
+let exportService = null;
+let lastExportPath = null;
 
 function emit(channel, payload) {
   if (!mainWindow || mainWindow.isDestroyed()) return;
@@ -68,6 +71,76 @@ function registerIpc() {
           : "Codex 已切换为直连模式"
       });
       return { ok: true, settings: saved };
+    } catch (error) {
+      return toError(error);
+    }
+  });
+
+  ipcMain.handle("website:export", async (_event, { root, kind }) => {
+    try {
+      const authorized = assertActiveRoot(root);
+      if (!["publish", "source"].includes(kind)) {
+        throw new Error("未知的网站导出类型。");
+      }
+      activeProject = scanProject(authorized);
+      const suffix = kind === "publish" ? "website" : "source";
+      const fileName = `${safeFileName(activeProject.name)}-${suffix}.zip`;
+      const chosen = await dialog.showSaveDialog(mainWindow, {
+        title: kind === "publish" ? "导出最终网站" : "导出网站源码",
+        defaultPath: path.join(app.getPath("downloads"), fileName),
+        buttonLabel: "导出 ZIP",
+        filters: [{ name: "ZIP 压缩包", extensions: ["zip"] }]
+      });
+      if (chosen.canceled || !chosen.filePath) {
+        return { ok: true, canceled: true };
+      }
+
+      emit("website:export-progress", {
+        stage: "prepare",
+        text: kind === "publish" ? "正在准备发布版网站…" : "正在整理网站源码…"
+      });
+      let sourceDirectory = authorized;
+      if (kind === "publish") {
+        sourceDirectory = await previewManager.buildForExport(
+          activeProject,
+          (text) =>
+            emit("website:export-progress", {
+              stage: "build",
+              text: String(text)
+            })
+        );
+      }
+      emit("website:export-progress", {
+        stage: "zip",
+        text: "正在压缩网站文件…"
+      });
+      const exported = await exportService.exportDirectory({
+        sourceDirectory,
+        destination: chosen.filePath,
+        kind,
+        projectName: activeProject.name
+      });
+      lastExportPath = exported.filePath;
+      emit("website:export-progress", {
+        stage: "done",
+        text: "网站导出完成。"
+      });
+      return { ok: true, exported };
+    } catch (error) {
+      return toError(error);
+    }
+  });
+
+  ipcMain.handle("website:show-export", async (_event, { filePath }) => {
+    try {
+      if (!lastExportPath || path.resolve(filePath) !== path.resolve(lastExportPath)) {
+        throw new Error("只能打开本次导出的文件。");
+      }
+      if (!fs.existsSync(lastExportPath)) {
+        throw new Error("导出文件已被移动或删除。");
+      }
+      shell.showItemInFolder(lastExportPath);
+      return { ok: true };
     } catch (error) {
       return toError(error);
     }
@@ -317,9 +390,11 @@ function createWindow() {
 }
 
 app.whenReady().then(async () => {
+  app.setAppUserModelId("com.vibeweb.desktop");
   const appData = path.join(app.getPath("userData"), "snapshots");
   const settingsPath = path.join(app.getPath("userData"), "settings.json");
   snapshotService = new SnapshotService(appData, 20);
+  exportService = new ExportService();
   previewManager = new PreviewManager((text) =>
     emit("preview:log", { text: String(text) })
   );

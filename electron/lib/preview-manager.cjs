@@ -196,6 +196,80 @@ class PreviewManager {
       });
     });
   }
+
+  async buildForExport(project, onProgress = () => {}) {
+    if (project.framework.id === "static") return project.root;
+    if (!project.hasNodeModules) {
+      const error = new Error("项目依赖尚未安装，无法生成发布版。");
+      error.code = "DEPENDENCIES_MISSING";
+      throw error;
+    }
+    if (!project.scripts.build) {
+      const error = new Error(
+        "package.json 中没有 build 脚本；你仍可以导出源码备份。"
+      );
+      error.code = "BUILD_SCRIPT_MISSING";
+      throw error;
+    }
+    if (project.framework.id === "next") {
+      const error = new Error(
+        "Next.js 项目暂不支持一键生成静态发布包，请先使用“源码备份”。"
+      );
+      error.code = "FRAMEWORK_EXPORT_UNSUPPORTED";
+      throw error;
+    }
+
+    const { command } = packageCommand(project.packageManager);
+    const args = ["run", "build"];
+    if (["vite", "vite-react"].includes(project.framework.id)) {
+      args.push("--", "--base", "./");
+    }
+
+    await new Promise((resolve, reject) => {
+      const child = spawn(command, args, {
+        cwd: project.root,
+        env: { ...process.env, BROWSER: "none" },
+        shell: process.platform === "win32",
+        windowsHide: true
+      });
+      const logs = [];
+      const capture = (chunk) => {
+        const text = String(chunk);
+        logs.push(text);
+        if (logs.length > 120) logs.shift();
+        onProgress(text);
+      };
+      child.stdout?.on("data", capture);
+      child.stderr?.on("data", capture);
+      child.once("error", reject);
+      child.once("exit", (code) => {
+        if (code === 0) resolve();
+        else {
+          const error = new Error(
+            `网站构建失败（${project.packageManager} 退出码 ${code}）。`
+          );
+          error.code = "BUILD_FAILED";
+          error.details = logs.join("").slice(-6_000);
+          reject(error);
+        }
+      });
+    });
+
+    const candidates = ["dist", "build", "out"];
+    for (const candidate of candidates) {
+      const directory = path.join(project.root, candidate);
+      try {
+        if ((await fsp.stat(directory)).isDirectory()) return directory;
+      } catch {
+        // Try the next conventional output directory.
+      }
+    }
+    const error = new Error(
+      "构建命令已完成，但没有找到 dist、build 或 out 发布目录。"
+    );
+    error.code = "BUILD_OUTPUT_MISSING";
+    throw error;
+  }
 }
 
 module.exports = {

@@ -10,6 +10,7 @@
     "build": "tsc --noEmit && vite build",
     "start": "electron .",
     "test": "node --test --test-isolation=none tests/*.test.cjs",
+    "smoke:codex": "node scripts/codex-smoke.mjs",
     "check": "npm run test && npm run build"
   },
   "dependencies": {

@@ -96,6 +96,15 @@ export type PreviewInfo = {
   type: "static" | "dev";
 };
 
+export type ProxySettings = {
+  mode: "auto" | "direct" | "custom";
+  url: string;
+  systemUrl: string;
+  effectiveUrl: string;
+  source: "system" | "custom" | "direct";
+  error?: string;
+};
+
 export type VibeApi = {
   selectProject: () => Promise<IpcResult<{ project: ProjectInfo }>>;
   createProject: (
@@ -139,6 +148,19 @@ export type VibeApi = {
   getRuntimeInfo: () => Promise<
     IpcResult<{
       webviewPreloadUrl: string;
+    }>
+  >;
+  getProxySettings: () => Promise<
+    IpcResult<{
+      settings: ProxySettings;
+    }>
+  >;
+  setProxySettings: (settings: {
+    mode: ProxySettings["mode"];
+    url?: string;
+  }) => Promise<
+    IpcResult<{
+      settings: ProxySettings;
     }>
   >;
   onCodexActivity: (callback: (activity: Activity) => void) => () => void;

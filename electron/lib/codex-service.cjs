@@ -102,6 +102,13 @@ class CodexService {
     this.emit = emit;
     this.codex = null;
     this.threads = new Map();
+    this.environment = null;
+  }
+
+  setEnvironment(environment) {
+    this.environment = environment;
+    this.codex = null;
+    this.threads.clear();
   }
 
   async client() {
@@ -112,7 +119,9 @@ class CodexService {
     } catch (error) {
       throw new Error(`无法加载本地 Codex SDK：${error.message}`);
     }
-    this.codex = new sdk.Codex();
+    this.codex = new sdk.Codex(
+      this.environment ? { env: this.environment } : undefined
+    );
     return this.codex;
   }
 

@@ -13,6 +13,7 @@ import type {
   IpcResult,
   ProjectInfo,
   ProjectTreeNode,
+  ProxySettings,
   RuntimeOutline,
   RuntimeOutlineNode,
   Snapshot
@@ -224,11 +225,15 @@ function RuntimeNode({
 function EmptyState({
   onCreate,
   onOpen,
-  opening
+  onProxy,
+  opening,
+  proxyLabel
 }: {
   onCreate: () => void;
   onOpen: () => void;
+  onProxy: () => void;
   opening: boolean;
+  proxyLabel: string;
 }) {
   return (
     <main className="welcome">
@@ -275,9 +280,10 @@ function EmptyState({
           <span>
             <Icon name="clock" size={15} /> 自动快照
           </span>
-          <span>
+          <button onClick={onProxy} title="设置 Codex 网络代理" type="button">
             <Icon name="code" size={15} /> 本地 Codex
-          </span>
+            {proxyLabel ? ` · ${proxyLabel}` : ""}
+          </button>
         </div>
       </div>
     </main>
@@ -338,6 +344,127 @@ function CreateDialog({
           >
             {busy ? <span className="spinner" /> : <Icon name="sparkles" />}
             {busy ? "Codex 正在创建…" : "选择位置并创建"}
+          </button>
+        </div>
+      </form>
+    </div>
+  );
+}
+
+function ProxyDialog({
+  busy,
+  onClose,
+  onSave,
+  settings
+}: {
+  busy: boolean;
+  onClose: () => void;
+  onSave: (mode: ProxySettings["mode"], url: string) => void;
+  settings: ProxySettings;
+}) {
+  const [mode, setMode] = useState<ProxySettings["mode"]>(settings.mode);
+  const [url, setUrl] = useState(settings.url || settings.systemUrl);
+  const choices: {
+    mode: ProxySettings["mode"];
+    title: string;
+    detail: string;
+  }[] = [
+    {
+      mode: "auto",
+      title: "跟随 Windows（推荐）",
+      detail: settings.systemUrl
+        ? `已检测到 ${settings.systemUrl}`
+        : "未检测到系统代理，将使用直连"
+    },
+    {
+      mode: "direct",
+      title: "始终直连",
+      detail: "清除继承的代理环境变量，Codex 直接访问网络"
+    },
+    {
+      mode: "custom",
+      title: "自定义代理",
+      detail: "适合代理端口固定或系统代理无法被识别的情况"
+    }
+  ];
+
+  return (
+    <div className="modal-backdrop" role="presentation">
+      <form
+        className="modal modal--proxy"
+        onSubmit={(event) => {
+          event.preventDefault();
+          if (!busy) onSave(mode, url);
+        }}
+      >
+        <div className="modal-header">
+          <span className="modal-icon">
+            <Icon name="layers" />
+          </span>
+          <div>
+            <h2>Codex 网络代理</h2>
+            <p>仅影响 Vibe Web 启动的 Codex，不会修改 Windows 系统设置。</p>
+          </div>
+          <button
+            aria-label="关闭"
+            className="icon-button"
+            disabled={busy}
+            onClick={onClose}
+            type="button"
+          >
+            <Icon name="x" />
+          </button>
+        </div>
+        <div className="proxy-options">
+          {choices.map((choice) => (
+            <label
+              className={`proxy-option ${mode === choice.mode ? "is-active" : ""}`}
+              key={choice.mode}
+            >
+              <input
+                checked={mode === choice.mode}
+                disabled={busy}
+                name="proxy-mode"
+                onChange={() => setMode(choice.mode)}
+                type="radio"
+                value={choice.mode}
+              />
+              <span className="proxy-radio">
+                {mode === choice.mode ? <span /> : null}
+              </span>
+              <span>
+                <strong>{choice.title}</strong>
+                <small>{choice.detail}</small>
+              </span>
+            </label>
+          ))}
+        </div>
+        {mode === "custom" ? (
+          <label className="proxy-input">
+            <span>代理地址</span>
+            <input
+              autoFocus
+              disabled={busy}
+              onChange={(event) => setUrl(event.target.value)}
+              placeholder="http://127.0.0.1:7897"
+              value={url}
+            />
+          </label>
+        ) : null}
+        <div className="proxy-current">
+          <span className={settings.effectiveUrl ? "status-light" : "direct-dot"} />
+          当前生效：
+          <strong>{settings.effectiveUrl || "直连"}</strong>
+        </div>
+        <div className="modal-footer">
+          <span>保存后，下一次 Codex 请求立即使用新配置</span>
+          <button
+            className="primary-action primary-action--small"
+            disabled={busy || (mode === "custom" && !url.trim())}
+            type="submit"
+          >
+            {busy ? <span className="spinner" /> : <Icon name="check" />}
+            {busy ? "正在保存…" : "保存代理设置"}
           </button>
         </div>
       </form>
@@ -441,7 +568,10 @@ export default function App() {
   const [installing, setInstalling] = useState(false);
   const [needsInstall, setNeedsInstall] = useState(false);
   const [showCreate, setShowCreate] = useState(false);
+  const [showProxy, setShowProxy] = useState(false);
   const [showSnapshots, setShowSnapshots] = useState(false);
+  const [proxySettings, setProxySettings] = useState<ProxySettings | null>(null);
+  const [savingProxy, setSavingProxy] = useState(false);
   const [restoringId, setRestoringId] = useState("");
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
@@ -454,6 +584,10 @@ export default function App() {
   useEffect(() => {
     window.vibe.getRuntimeInfo().then((result) => {
       if (result.ok) setPreloadUrl(result.webviewPreloadUrl);
+      else setError(result.error);
+    });
+    window.vibe.getProxySettings().then((result) => {
+      if (result.ok) setProxySettings(result.settings);
       else setError(result.error);
     });
     const offCodex = window.vibe.onCodexActivity(addActivity);
@@ -634,6 +768,27 @@ export default function App() {
     }
   }
 
+  async function saveProxy(mode: ProxySettings["mode"], url: string) {
+    setSavingProxy(true);
+    setError("");
+    try {
+      const result = await window.vibe.setProxySettings({ mode, url });
+      if (!result.ok) {
+        setError(result.error);
+        return;
+      }
+      setProxySettings(result.settings);
+      setShowProxy(false);
+      setNotice(
+        result.settings.effectiveUrl
+          ? `Codex 已使用代理 ${result.settings.effectiveUrl}`
+          : "Codex 已切换为直连"
+      );
+    } finally {
+      setSavingProxy(false);
+    }
+  }
+
   function selectOutlineNode(node: RuntimeOutlineNode) {
     const webview = webviewRef.current;
     if (!webview) return;
@@ -714,13 +869,27 @@ export default function App() {
         <EmptyState
           onCreate={() => setShowCreate(true)}
           onOpen={openProject}
+          onProxy={() => proxySettings && setShowProxy(true)}
           opening={opening}
+          proxyLabel={
+            proxySettings?.effectiveUrl
+              ? `代理 ${new URL(proxySettings.effectiveUrl).port}`
+              : "直连"
+          }
         />
         {showCreate ? (
           <CreateDialog
             busy={running}
             onClose={() => setShowCreate(false)}
             onSubmit={createProject}
+          />
+        ) : null}
+        {showProxy && proxySettings ? (
+          <ProxyDialog
+            busy={savingProxy}
+            onClose={() => setShowProxy(false)}
+            onSave={saveProxy}
+            settings={proxySettings}
           />
         ) : null}
         {error ? (
@@ -761,10 +930,19 @@ export default function App() {
           <Icon name="chevron" size={14} />
         </button>
         <div className="topbar-spacer" />
-        <span className="codex-state">
+        <button
+          className="codex-state codex-state--button"
+          onClick={() => proxySettings && setShowProxy(true)}
+          title="点击设置 Codex 网络代理"
+          type="button"
+        >
           <span className={`status-light ${running ? "is-busy" : ""}`} />
-          {running ? "Codex 工作中" : "本地 Codex 已连接"}
-        </span>
+          {running
+            ? "Codex 工作中"
+            : proxySettings?.effectiveUrl
+              ? `代理 ${new URL(proxySettings.effectiveUrl).port}`
+              : "Codex 直连"}
+        </button>
         <button
           className="topbar-button"
           onClick={() => {
@@ -1129,6 +1307,14 @@ export default function App() {
           onClose={() => setShowSnapshots(false)}
           onRestore={restoreSnapshot}
           snapshots={snapshots}
+        />
+      ) : null}
+      {showProxy && proxySettings ? (
+        <ProxyDialog
+          busy={savingProxy}
+          onClose={() => setShowProxy(false)}
+          onSave={saveProxy}
+          settings={proxySettings}
         />
       ) : null}
       {error ? (

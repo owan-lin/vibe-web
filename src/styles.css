@@ -222,6 +222,19 @@ button:disabled {
   white-space: nowrap;
 }
 
+.codex-state--button {
+  height: 30px;
+  padding: 0 7px;
+  border-radius: 6px;
+  background: transparent;
+  -webkit-app-region: no-drag;
+}
+
+.codex-state--button:hover {
+  color: #dce2da;
+  background: var(--surface-2);
+}
+
 .status-light {
   display: inline-block;
   width: 7px;
@@ -1267,10 +1280,24 @@ kbd {
   font-size: 9px;
 }
 
+.feature-strip button,
 .feature-strip span {
   display: flex;
   align-items: center;
   gap: 6px;
+}
+
+.feature-strip button {
+  padding: 4px 6px;
+  border-radius: 5px;
+  color: inherit;
+  background: transparent;
+  font-size: inherit;
+}
+
+.feature-strip button:hover {
+  color: var(--lime);
+  background: var(--lime-soft);
 }
 
 .welcome-glow {
@@ -1367,6 +1394,136 @@ kbd {
 
 .modal textarea::placeholder {
   color: #555c58;
+}
+
+.modal--proxy {
+  width: min(540px, calc(100% - 36px));
+}
+
+.proxy-options {
+  display: grid;
+  gap: 7px;
+}
+
+.proxy-option {
+  display: grid;
+  min-height: 62px;
+  grid-template-columns: 18px minmax(0, 1fr);
+  align-items: center;
+  gap: 10px;
+  padding: 10px 12px;
+  border: 1px solid #2e3436;
+  border-radius: 8px;
+  background: #101314;
+  cursor: pointer;
+}
+
+.proxy-option:hover,
+.proxy-option.is-active {
+  border-color: rgba(184, 241, 111, 0.32);
+  background: rgba(184, 241, 111, 0.035);
+}
+
+.proxy-option input {
+  position: absolute;
+  opacity: 0;
+  pointer-events: none;
+}
+
+.proxy-radio {
+  display: grid;
+  width: 16px;
+  height: 16px;
+  place-items: center;
+  border: 1px solid #4b5450;
+  border-radius: 50%;
+}
+
+.proxy-option.is-active .proxy-radio {
+  border-color: var(--lime);
+}
+
+.proxy-radio span {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--lime);
+}
+
+.proxy-option > span:last-child {
+  display: grid;
+  gap: 3px;
+}
+
+.proxy-option strong {
+  color: #dfe3dc;
+  font-size: 10px;
+}
+
+.proxy-option small {
+  color: #6f7872;
+  font-size: 8px;
+}
+
+.proxy-input {
+  display: grid;
+  gap: 6px;
+  margin-top: 11px;
+}
+
+.proxy-input > span {
+  color: #858e88;
+  font-size: 8px;
+  font-weight: 700;
+}
+
+.proxy-input input {
+  height: 38px;
+  padding: 0 11px;
+  border: 1px solid #343a3c;
+  border-radius: 7px;
+  outline: 0;
+  color: #e5e9e2;
+  background: #0e1112;
+  font-family: "Cascadia Mono", Consolas, monospace;
+  font-size: 9px;
+}
+
+.proxy-input input:focus {
+  border-color: rgba(184, 241, 111, 0.4);
+}
+
+.proxy-current {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 12px 0 0;
+  padding: 8px 10px;
+  border-radius: 6px;
+  color: #737c76;
+  background: #101314;
+  font-size: 8px;
+}
+
+.proxy-current strong {
+  overflow: hidden;
+  color: #adb5af;
+  font-family: "Cascadia Mono", Consolas, monospace;
+  font-weight: 500;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.proxy-current .status-light {
+  width: 6px;
+  height: 6px;
+}
+
+.direct-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: #7f8782;
 }
 
 .modal-footer {

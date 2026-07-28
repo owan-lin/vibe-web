@@ -1,4 +1,4 @@
-const { app, BrowserWindow, dialog, ipcMain, shell } = require("electron");
+const { app, BrowserWindow, dialog, ipcMain, session, shell } = require("electron");
 const fs = require("node:fs");
 const path = require("node:path");
 const { pathToFileURL } = require("node:url");
@@ -6,12 +6,14 @@ const { CodexService } = require("./lib/codex-service.cjs");
 const { PreviewManager } = require("./lib/preview-manager.cjs");
 const { scanProject } = require("./lib/project-scanner.cjs");
 const { SnapshotService } = require("./lib/snapshot-service.cjs");
+const { ProxySettingsService } = require("./lib/proxy-settings.cjs");
 
 let mainWindow = null;
 let activeProject = null;
 let previewManager = null;
 let snapshotService = null;
 let codexService = null;
+let proxySettingsService = null;
 
 function emit(channel, payload) {
   if (!mainWindow || mainWindow.isDestroyed()) return;
@@ -46,6 +48,31 @@ async function chooseProjectDirectory(options = {}) {
 }
 
 function registerIpc() {
+  ipcMain.handle("proxy:get", async () => {
+    try {
+      return { ok: true, settings: await proxySettingsService.get() };
+    } catch (error) {
+      return toError(error);
+    }
+  });
+
+  ipcMain.handle("proxy:set", async (_event, settings) => {
+    try {
+      const saved = await proxySettingsService.set(settings);
+      const configured = await proxySettingsService.environment(process.env);
+      codexService.setEnvironment(configured.environment);
+      emit("codex:activity", {
+        type: "status",
+        text: saved.effectiveUrl
+          ? `Codex 代理已切换为 ${saved.effectiveUrl}`
+          : "Codex 已切换为直连模式"
+      });
+      return { ok: true, settings: saved };
+    } catch (error) {
+      return toError(error);
+    }
+  });
+
   ipcMain.handle("project:select", async () => {
     try {
       const root = await chooseProjectDirectory();
@@ -289,8 +316,9 @@ function createWindow() {
   });
 }
 
-app.whenReady().then(() => {
+app.whenReady().then(async () => {
   const appData = path.join(app.getPath("userData"), "snapshots");
+  const settingsPath = path.join(app.getPath("userData"), "settings.json");
   snapshotService = new SnapshotService(appData, 20);
   previewManager = new PreviewManager((text) =>
     emit("preview:log", { text: String(text) })
@@ -298,6 +326,11 @@ app.whenReady().then(() => {
   codexService = new CodexService(snapshotService, (activity) =>
     emit("codex:activity", activity)
   );
+  proxySettingsService = new ProxySettingsService(settingsPath, () =>
+    session.defaultSession.resolveProxy("https://chatgpt.com/")
+  );
+  const proxyConfiguration = await proxySettingsService.environment(process.env);
+  codexService.setEnvironment(proxyConfiguration.environment);
   registerIpc();
   createWindow();
 

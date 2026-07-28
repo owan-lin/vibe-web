@@ -19,6 +19,8 @@ contextBridge.exposeInMainWorld("vibe", {
   restoreSnapshot: (root, snapshotId) =>
     ipcRenderer.invoke("snapshots:restore", { root, snapshotId }),
   getRuntimeInfo: () => ipcRenderer.invoke("runtime:info"),
+  getProxySettings: () => ipcRenderer.invoke("proxy:get"),
+  setProxySettings: (settings) => ipcRenderer.invoke("proxy:set", settings),
   onCodexActivity: (callback) => subscribe("codex:activity", callback),
   onPreviewLog: (callback) => subscribe("preview:log", callback),
   onInstallProgress: (callback) =>

@@ -1,0 +1,29 @@
+{
+  "name": "vibe-web",
+  "version": "0.1.0",
+  "private": true,
+  "description": "A visual, element-aware interface for directing Codex while building websites.",
+  "main": "electron/main.cjs",
+  "type": "module",
+  "scripts": {
+    "dev": "node scripts/dev.mjs",
+    "build": "tsc --noEmit && vite build",
+    "start": "electron .",
+    "test": "node --test --test-isolation=none tests/*.test.cjs",
+    "check": "npm run test && npm run build"
+  },
+  "dependencies": {
+    "@openai/codex-sdk": "^0.145.0",
+    "react": "^19.2.8",
+    "react-dom": "^19.2.8"
+  },
+  "devDependencies": {
+    "@types/node": "^24.0.0",
+    "@types/react": "^19.0.0",
+    "@types/react-dom": "^19.0.0",
+    "@vitejs/plugin-react": "^6.0.4",
+    "electron": "^43.2.0",
+    "typescript": "^7.0.2",
+    "vite": "^8.1.5"
+  }
+}

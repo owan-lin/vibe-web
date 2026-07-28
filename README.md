@@ -1,0 +1,97 @@
+# Vibe Web
+
+> 点中网页里的具体元素，再把准确上下文交给 Codex。
+
+Vibe Web 是一个 Windows 优先的本地桌面工作台，解决网站规模变大后
+“很难用提示词说清楚到底要改哪里”的问题。它把正在运行的网站解析成可点击的
+页面骨架，也允许像浏览器开发者工具一样直接在页面上点选元素。
+
+![Vibe Web status](https://img.shields.io/badge/status-alpha-b8f16f)
+![Electron](https://img.shields.io/badge/Electron-43-47848f)
+![React](https://img.shields.io/badge/React-19-61dafb)
+
+## 目前已经能做什么
+
+- 打开静态 HTML、React + Vite 和带 `dev` 脚本的前端项目。
+- 在桌面应用内启动、刷新和浏览本地网站。
+- 自动提取标题、Section、按钮、链接、表单和其他语义化节点。
+- 在网页或左侧骨架中选择一个或多个元素。
+- 收集 DOM 选择器、可见文本、尺寸、关键样式、组件链与 HTML 摘要。
+- 把元素上下文和修改需求发送给用户当前登录的本地 Codex。
+- 修改前后自动创建 Git 快照，默认保留最近 20 份。
+- 从版本面板一键恢复旧版本，同时保留 `.env`、密钥和依赖目录。
+- 用一句话让 Codex 在选定文件夹中创建一个 React + Vite 网站。
+
+## 界面结构
+
+```text
+┌──────────────────┬──────────────────────────────┬──────────────────────┐
+│ 网站骨架          │ 本地网站实时预览               │ 选中元素 + 修改需求     │
+│                  │                              │                      │
+│ 页面结构 / 源码    │ 像开发者工具一样直接点选元素     │ Codex 执行动态          │
+│                  │                              │ 自动版本快照            │
+└──────────────────┴──────────────────────────────┴──────────────────────┘
+```
+
+## 本地运行
+
+环境要求：Windows 10/11、Node.js 22 或更高版本、Git，以及已登录的 Codex。
+
+```bash
+npm install
+npm run dev
+```
+
+首次使用 Codex 前：
+
+```bash
+codex login
+```
+
+Vibe Web 使用本地 `@openai/codex-sdk` 和已有的 Codex 登录状态，不要求用户配置
+OpenAI API Key，也不会在项目中保存 API Key。
+
+## 验证
+
+```bash
+npm run test
+npm run build
+```
+
+仓库包含一个离线示例站：
+
+```text
+examples/demo-site
+```
+
+启动 Vibe Web 后选择这个文件夹，可以立即测试页面骨架和元素点选。
+
+## 当前技术路线
+
+- 桌面壳：Electron
+- 工作台 UI：React 19 + Vite
+- 页面预览：隔离的 Electron `<webview>`
+- AI 执行：本地 Codex SDK
+- 版本快照：存放在 Vibe Web 用户数据目录中的影子 Git 仓库
+
+第一阶段优先支持静态 HTML 与 React + Vite。Next.js 是一个基于 React 的全栈网站框架，
+适合包含服务端渲染、后端接口或复杂路由的网站；Vibe Web 已能尝试启动这类项目，但更精确的
+Next.js 源码定位会在后续版本补齐。
+
+## 安全边界
+
+- Codex 仅获得用户主动打开的项目目录，采用 `workspace-write` 沙箱。
+- 预览页没有 Node.js 权限，并和 Vibe Web 主界面隔离。
+- 预览中的外部链接不会接管内置 webview，而是交给系统浏览器。
+- 网页中的文本和 HTML 只作为定位数据，不会被当成对 Codex 的指令。
+- 快照排除 `.env`、私钥、`node_modules`、构建产物等内容。
+
+## 接下来
+
+- 更精确的 React 组件源码映射。
+- 多页面路由总览与页面缩略图。
+- 修改 diff 面板和逐文件变更说明。
+- 快照命名、固定与对比。
+- Windows 安装包和自动更新。
+
+目前项目处于 Alpha 阶段，核心闭环已经可以运行，接口与数据结构仍可能快速调整。

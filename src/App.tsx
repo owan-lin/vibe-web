@@ -1,0 +1,1150 @@
+import {
+  type FormEvent,
+  type ReactNode,
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState
+} from "react";
+import type {
+  Activity,
+  ElementSelection,
+  IpcResult,
+  ProjectInfo,
+  ProjectTreeNode,
+  RuntimeOutline,
+  RuntimeOutlineNode,
+  Snapshot
+} from "./types";
+
+type IconName =
+  | "arrow-left"
+  | "arrow-right"
+  | "check"
+  | "chevron"
+  | "clock"
+  | "code"
+  | "cursor"
+  | "folder"
+  | "layers"
+  | "plus"
+  | "refresh"
+  | "send"
+  | "sparkles"
+  | "trash"
+  | "x";
+
+const iconPaths: Record<IconName, ReactNode> = {
+  "arrow-left": <path d="m15 18-6-6 6-6" />,
+  "arrow-right": <path d="m9 18 6-6-6-6" />,
+  check: <path d="m5 12 4 4L19 6" />,
+  chevron: <path d="m9 18 6-6-6-6" />,
+  clock: (
+    <>
+      <circle cx="12" cy="12" r="9" />
+      <path d="M12 7v5l3 2" />
+    </>
+  ),
+  code: <path d="m8 9-3 3 3 3m8-6 3 3-3 3m-2-9-4 12" />,
+  cursor: <path d="m5 3 13 9-6 1-3 6L5 3Z" />,
+  folder: (
+    <path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7Z" />
+  ),
+  layers: (
+    <>
+      <path d="m12 3 9 5-9 5-9-5 9-5Z" />
+      <path d="m3 12 9 5 9-5M3 16l9 5 9-5" />
+    </>
+  ),
+  plus: <path d="M12 5v14M5 12h14" />,
+  refresh: (
+    <>
+      <path d="M20 11a8 8 0 1 0-2 5.5" />
+      <path d="M20 5v6h-6" />
+    </>
+  ),
+  send: <path d="m4 4 17 8-17 8 3-8-3-8Zm3 8h14" />,
+  sparkles: (
+    <>
+      <path d="m12 3 1.2 3.3L17 8l-3.8 1.7L12 13l-1.2-3.3L7 8l3.8-1.7L12 3Z" />
+      <path d="m5 14 .8 2.2L8 17l-2.2.8L5 20l-.8-2.2L2 17l2.2-.8L5 14Zm13-1 .7 1.8 1.8.7-1.8.7L18 18l-.7-1.8-1.8-.7 1.8-.7L18 13Z" />
+    </>
+  ),
+  trash: (
+    <>
+      <path d="M5 7h14M9 7V4h6v3m2 0-1 13H8L7 7" />
+      <path d="M10 11v5m4-5v5" />
+    </>
+  ),
+  x: <path d="m7 7 10 10M17 7 7 17" />
+};
+
+function Icon({ name, size = 18 }: { name: IconName; size?: number }) {
+  return (
+    <svg
+      aria-hidden="true"
+      className="icon"
+      fill="none"
+      height={size}
+      viewBox="0 0 24 24"
+      width={size}
+    >
+      {iconPaths[name]}
+    </svg>
+  );
+}
+
+function resultError<T extends object>(result: IpcResult<T>) {
+  return result.ok ? "" : result.error || "操作失败，请重试。";
+}
+
+function pathLabel(url: string) {
+  try {
+    const parsed = new URL(url);
+    return parsed.pathname === "/" ? "首页" : parsed.pathname;
+  } catch {
+    return url || "页面";
+  }
+}
+
+function timeAgo(value: string) {
+  const distance = Date.now() - new Date(value).getTime();
+  const minutes = Math.max(0, Math.round(distance / 60_000));
+  if (minutes < 1) return "刚刚";
+  if (minutes < 60) return `${minutes} 分钟前`;
+  const hours = Math.round(minutes / 60);
+  if (hours < 24) return `${hours} 小时前`;
+  const days = Math.round(hours / 24);
+  return `${days} 天前`;
+}
+
+function trimMiddle(value: string, max = 52) {
+  if (value.length <= max) return value;
+  const half = Math.floor((max - 1) / 2);
+  return `${value.slice(0, half)}…${value.slice(-half)}`;
+}
+
+function ProjectNode({
+  node,
+  level = 0
+}: {
+  node: ProjectTreeNode;
+  level?: number;
+}) {
+  const [open, setOpen] = useState(level < 1);
+  const expandable = Boolean(node.children?.length);
+  return (
+    <div className="tree-branch">
+      <button
+        className={`tree-row tree-row--source tree-row--${node.type}`}
+        onClick={() => expandable && setOpen((current) => !current)}
+        style={{ paddingLeft: 10 + level * 15 }}
+        title={node.path}
+        type="button"
+      >
+        <span className={`tree-chevron ${open ? "is-open" : ""}`}>
+          {expandable ? <Icon name="chevron" size={13} /> : null}
+        </span>
+        <span className="tree-glyph">
+          {node.type === "directory" ? (
+            <Icon name="folder" size={14} />
+          ) : node.type === "component" ? (
+            <span className="component-dot" />
+          ) : (
+            <Icon name="code" size={14} />
+          )}
+        </span>
+        <span className="tree-label">{node.name}</span>
+      </button>
+      {open && expandable ? (
+        <div>
+          {node.children!.map((child) => (
+            <ProjectNode key={child.id} level={level + 1} node={child} />
+          ))}
+        </div>
+      ) : null}
+    </div>
+  );
+}
+
+function RuntimeNode({
+  node,
+  level = 0,
+  onSelect
+}: {
+  node: RuntimeOutlineNode;
+  level?: number;
+  onSelect: (node: RuntimeOutlineNode) => void;
+}) {
+  const [open, setOpen] = useState(level < 2);
+  const expandable = Boolean(node.children?.length);
+
+  return (
+    <div className="tree-branch">
+      <div
+        className="tree-row tree-row--runtime"
+        style={{ paddingLeft: 10 + level * 15 }}
+      >
+        <button
+          aria-label={open ? "收起" : "展开"}
+          className={`tree-chevron tree-chevron--button ${open ? "is-open" : ""}`}
+          disabled={!expandable}
+          onClick={() => setOpen((current) => !current)}
+          type="button"
+        >
+          {expandable ? <Icon name="chevron" size={13} /> : null}
+        </button>
+        <button
+          className="runtime-node-button"
+          onClick={() => onSelect(node)}
+          title={`${node.selector}\n点击选中，Codex 将收到这个元素的上下文`}
+          type="button"
+        >
+          <span className={`tag-pill tag-pill--${node.tag}`}>{node.tag}</span>
+          <span className="tree-label">{node.label}</span>
+        </button>
+      </div>
+      {open && expandable ? (
+        <div>
+          {node.children.map((child) => (
+            <RuntimeNode
+              key={child.id}
+              level={level + 1}
+              node={child}
+              onSelect={onSelect}
+            />
+          ))}
+        </div>
+      ) : null}
+    </div>
+  );
+}
+
+function EmptyState({
+  onCreate,
+  onOpen,
+  opening
+}: {
+  onCreate: () => void;
+  onOpen: () => void;
+  opening: boolean;
+}) {
+  return (
+    <main className="welcome">
+      <div className="welcome-glow welcome-glow--one" />
+      <div className="welcome-glow welcome-glow--two" />
+      <div className="welcome-content">
+        <div className="brand brand--welcome">
+          <span className="brand-mark">
+            <span />
+            <span />
+          </span>
+          <span>vibe web</span>
+          <span className="alpha-badge">ALPHA</span>
+        </div>
+        <p className="eyebrow">A visual workspace for Codex</p>
+        <h1>
+          别再费力描述
+          <br />
+          <span>“页面里的那个东西”</span>
+        </h1>
+        <p className="welcome-copy">
+          直接在网页上点选元素，写下你的想法。Vibe Web 会把准确的页面上下文交给
+          本地 Codex，并为每次修改自动留下可恢复的快照。
+        </p>
+        <div className="welcome-actions">
+          <button
+            className="primary-action"
+            disabled={opening}
+            onClick={onOpen}
+            type="button"
+          >
+            <Icon name="folder" />
+            {opening ? "正在打开…" : "打开现有网站"}
+          </button>
+          <button className="secondary-action" onClick={onCreate} type="button">
+            <Icon name="sparkles" />
+            用一句话创建网站
+          </button>
+        </div>
+        <div className="feature-strip">
+          <span>
+            <Icon name="cursor" size={15} /> 点哪改哪
+          </span>
+          <span>
+            <Icon name="clock" size={15} /> 自动快照
+          </span>
+          <span>
+            <Icon name="code" size={15} /> 本地 Codex
+          </span>
+        </div>
+      </div>
+    </main>
+  );
+}
+
+function CreateDialog({
+  busy,
+  onClose,
+  onSubmit
+}: {
+  busy: boolean;
+  onClose: () => void;
+  onSubmit: (prompt: string) => void;
+}) {
+  const [prompt, setPrompt] = useState("");
+
+  function submit(event: FormEvent) {
+    event.preventDefault();
+    if (prompt.trim() && !busy) onSubmit(prompt.trim());
+  }
+
+  return (
+    <div className="modal-backdrop" role="presentation">
+      <form className="modal" onSubmit={submit}>
+        <div className="modal-header">
+          <span className="modal-icon">
+            <Icon name="sparkles" />
+          </span>
+          <div>
+            <h2>从一个想法开始</h2>
+            <p>Codex 会在你选择的文件夹中创建 React + Vite 网站。</p>
+          </div>
+          <button
+            aria-label="关闭"
+            className="icon-button"
+            disabled={busy}
+            onClick={onClose}
+            type="button"
+          >
+            <Icon name="x" />
+          </button>
+        </div>
+        <textarea
+          autoFocus
+          disabled={busy}
+          onChange={(event) => setPrompt(event.target.value)}
+          placeholder="例如：做一个带有深海氛围的独立设计工作室官网，首页要有大胆的排版、作品案例和联系入口……"
+          rows={7}
+          value={prompt}
+        />
+        <div className="modal-footer">
+          <span>下一步选择保存位置</span>
+          <button
+            className="primary-action primary-action--small"
+            disabled={!prompt.trim() || busy}
+            type="submit"
+          >
+            {busy ? <span className="spinner" /> : <Icon name="sparkles" />}
+            {busy ? "Codex 正在创建…" : "选择位置并创建"}
+          </button>
+        </div>
+      </form>
+    </div>
+  );
+}
+
+function SnapshotDrawer({
+  busyId,
+  onClose,
+  onRestore,
+  snapshots
+}: {
+  busyId: string;
+  onClose: () => void;
+  onRestore: (snapshot: Snapshot) => void;
+  snapshots: Snapshot[];
+}) {
+  return (
+    <div className="drawer-backdrop" onMouseDown={onClose} role="presentation">
+      <aside
+        aria-label="版本快照"
+        className="snapshot-drawer"
+        onMouseDown={(event) => event.stopPropagation()}
+      >
+        <div className="drawer-header">
+          <div>
+            <p className="eyebrow">Version history</p>
+            <h2>版本快照</h2>
+          </div>
+          <button className="icon-button" onClick={onClose} type="button">
+            <Icon name="x" />
+          </button>
+        </div>
+        <p className="drawer-intro">
+          每次 Codex 修改前后都会自动保存。默认保留最近 20 个版本。
+        </p>
+        <div className="snapshot-list">
+          {snapshots.length ? (
+            snapshots.map((snapshot, index) => (
+              <article className="snapshot-card" key={snapshot.id}>
+                <span
+                  className={`snapshot-dot snapshot-dot--${snapshot.kind}`}
+                />
+                <div className="snapshot-card-body">
+                  <div className="snapshot-card-top">
+                    <strong>{snapshot.label}</strong>
+                    {index === 0 ? <span className="current-badge">最新</span> : null}
+                  </div>
+                  <p>
+                    {timeAgo(snapshot.createdAt)} · {snapshot.commitSha.slice(0, 7)}
+                    {snapshot.selectionCount
+                      ? ` · ${snapshot.selectionCount} 个元素`
+                      : ""}
+                  </p>
+                  {snapshot.prompt ? (
+                    <blockquote>{snapshot.prompt}</blockquote>
+                  ) : null}
+                  <button
+                    className="restore-button"
+                    disabled={Boolean(busyId)}
+                    onClick={() => onRestore(snapshot)}
+                    type="button"
+                  >
+                    {busyId === snapshot.id ? (
+                      <span className="spinner spinner--dark" />
+                    ) : (
+                      <Icon name="clock" size={14} />
+                    )}
+                    恢复到这里
+                  </button>
+                </div>
+              </article>
+            ))
+          ) : (
+            <div className="drawer-empty">
+              <Icon name="clock" size={30} />
+              <p>完成第一次修改后，快照会出现在这里。</p>
+            </div>
+          )}
+        </div>
+      </aside>
+    </div>
+  );
+}
+
+export default function App() {
+  const [project, setProject] = useState<ProjectInfo | null>(null);
+  const [previewUrl, setPreviewUrl] = useState("");
+  const [address, setAddress] = useState("");
+  const [preloadUrl, setPreloadUrl] = useState("");
+  const [outline, setOutline] = useState<RuntimeOutline | null>(null);
+  const [selections, setSelections] = useState<ElementSelection[]>([]);
+  const [prompt, setPrompt] = useState("");
+  const [selectMode, setSelectMode] = useState(true);
+  const [leftTab, setLeftTab] = useState<"page" | "source">("page");
+  const [activity, setActivity] = useState<Activity[]>([]);
+  const [snapshots, setSnapshots] = useState<Snapshot[]>([]);
+  const [opening, setOpening] = useState(false);
+  const [running, setRunning] = useState(false);
+  const [installing, setInstalling] = useState(false);
+  const [needsInstall, setNeedsInstall] = useState(false);
+  const [showCreate, setShowCreate] = useState(false);
+  const [showSnapshots, setShowSnapshots] = useState(false);
+  const [restoringId, setRestoringId] = useState("");
+  const [error, setError] = useState("");
+  const [notice, setNotice] = useState("");
+  const webviewRef = useRef<ElectronWebviewElement | null>(null);
+
+  const addActivity = useCallback((next: Activity) => {
+    setActivity((current) => [...current, next].slice(-80));
+  }, []);
+
+  useEffect(() => {
+    window.vibe.getRuntimeInfo().then((result) => {
+      if (result.ok) setPreloadUrl(result.webviewPreloadUrl);
+      else setError(result.error);
+    });
+    const offCodex = window.vibe.onCodexActivity(addActivity);
+    const offPreview = window.vibe.onPreviewLog(({ text }) => {
+      const clean = text.trim();
+      if (clean) addActivity({ type: "log", text: clean });
+    });
+    const offInstall = window.vibe.onInstallProgress(({ text }) => {
+      const clean = text.trim();
+      if (clean) addActivity({ type: "status", text: clean });
+    });
+    return () => {
+      offCodex();
+      offPreview();
+      offInstall();
+    };
+  }, [addActivity]);
+
+  useEffect(() => {
+    if (!notice) return;
+    const timeout = window.setTimeout(() => setNotice(""), 3_200);
+    return () => window.clearTimeout(timeout);
+  }, [notice]);
+
+  useEffect(() => {
+    const webview = webviewRef.current;
+    if (!webview || !previewUrl) return;
+
+    const onReady = () => {
+      webview.send("vibeweb:set-select-mode", selectMode);
+      webview.send("vibeweb:request-outline");
+      setAddress(webview.getURL() || previewUrl);
+    };
+    const onIpc = (
+      event: Event & { channel?: string; args?: unknown[] }
+    ) => {
+      if (event.channel === "vibeweb:outline") {
+        setOutline(event.args?.[0] as RuntimeOutline);
+      }
+      if (event.channel === "vibeweb:selection") {
+        const selection = event.args?.[0] as ElementSelection;
+        if (!selection?.id) return;
+        setSelections((current) => {
+          if (current.some((item) => item.id === selection.id)) return current;
+          return [...current, selection].slice(-12);
+        });
+      }
+    };
+    const onNavigate = () => {
+      setAddress(webview.getURL() || previewUrl);
+      window.setTimeout(() => webview.send("vibeweb:request-outline"), 250);
+    };
+
+    webview.addEventListener("dom-ready", onReady);
+    webview.addEventListener("ipc-message", onIpc as EventListener);
+    webview.addEventListener("did-navigate", onNavigate);
+    webview.addEventListener("did-navigate-in-page", onNavigate);
+    return () => {
+      webview.removeEventListener("dom-ready", onReady);
+      webview.removeEventListener("ipc-message", onIpc as EventListener);
+      webview.removeEventListener("did-navigate", onNavigate);
+      webview.removeEventListener("did-navigate-in-page", onNavigate);
+    };
+  }, [previewUrl]);
+
+  useEffect(() => {
+    webviewRef.current?.send("vibeweb:set-select-mode", selectMode);
+  }, [selectMode]);
+
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      const target = event.target as HTMLElement | null;
+      if (
+        event.key.toLowerCase() === "v" &&
+        !event.ctrlKey &&
+        !event.metaKey &&
+        !event.altKey &&
+        !target?.matches("input, textarea, [contenteditable='true']")
+      ) {
+        setSelectMode((current) => !current);
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, []);
+
+  async function loadSnapshots(root: string) {
+    const result = await window.vibe.listSnapshots(root);
+    if (result.ok) setSnapshots(result.snapshots);
+  }
+
+  async function startPreview(nextProject: ProjectInfo) {
+    setError("");
+    const result = await window.vibe.startPreview(nextProject.root);
+    if (!result.ok) {
+      if (result.code === "DEPENDENCIES_MISSING") {
+        setNeedsInstall(true);
+        setActivity((current) => [
+          ...current,
+          { type: "status", text: "项目依赖尚未安装，安装后即可预览。" }
+        ]);
+        return;
+      }
+      setError(result.error);
+      if (result.details) {
+        addActivity({ type: "log", text: result.details });
+      }
+      return;
+    }
+    setProject(result.project);
+    setPreviewUrl(result.preview.url);
+    setAddress(result.preview.url);
+    setNeedsInstall(false);
+    setNotice("网站预览已就绪");
+  }
+
+  async function openProject() {
+    setOpening(true);
+    setError("");
+    setActivity([]);
+    try {
+      const result = await window.vibe.selectProject();
+      if (!result.ok) {
+        setError(result.error);
+        return;
+      }
+      if (result.canceled || !result.project) return;
+      setProject(result.project);
+      setSelections([]);
+      setOutline(null);
+      await Promise.all([
+        startPreview(result.project),
+        loadSnapshots(result.project.root)
+      ]);
+    } finally {
+      setOpening(false);
+    }
+  }
+
+  async function createProject(createPrompt: string) {
+    setRunning(true);
+    setActivity([
+      { type: "status", text: "等待你选择新网站的保存位置…" }
+    ]);
+    setError("");
+    try {
+      const result = await window.vibe.createProject(createPrompt);
+      if (!result.ok) {
+        setError(result.error);
+        return;
+      }
+      if (result.canceled || !result.project) return;
+      setShowCreate(false);
+      setProject(result.project);
+      setSelections([]);
+      await loadSnapshots(result.project.root);
+      await startPreview(result.project);
+    } finally {
+      setRunning(false);
+    }
+  }
+
+  async function installDependencies() {
+    if (!project) return;
+    setInstalling(true);
+    setError("");
+    addActivity({ type: "status", text: "正在安装项目依赖…" });
+    try {
+      const result = await window.vibe.installDependencies(project.root);
+      if (!result.ok) {
+        setError(result.error);
+        return;
+      }
+      setProject(result.project);
+      await startPreview(result.project);
+    } finally {
+      setInstalling(false);
+    }
+  }
+
+  function selectOutlineNode(node: RuntimeOutlineNode) {
+    const webview = webviewRef.current;
+    if (!webview) return;
+    webview.send("vibeweb:select-selector", node.selector);
+  }
+
+  function removeSelection(id: string) {
+    setSelections((current) => current.filter((item) => item.id !== id));
+  }
+
+  function revealSelection(selection: ElementSelection) {
+    webviewRef.current?.send("vibeweb:reveal-selector", selection.selector);
+  }
+
+  async function submitEdit(event: FormEvent) {
+    event.preventDefault();
+    if (!project || !prompt.trim() || running) return;
+    setRunning(true);
+    setError("");
+    setActivity([{ type: "status", text: "正在准备本次修改…" }]);
+    try {
+      const result = await window.vibe.runCodex({
+        root: project.root,
+        prompt: prompt.trim(),
+        selections
+      });
+      if (!result.ok) {
+        setError(result.error);
+        return;
+      }
+      setProject(result.project);
+      setSnapshots(result.snapshots);
+      setPrompt("");
+      setNotice("Codex 已完成修改，并保存了快照");
+      window.setTimeout(() => {
+        webviewRef.current?.reload();
+      }, 450);
+    } finally {
+      setRunning(false);
+    }
+  }
+
+  async function restoreSnapshot(snapshot: Snapshot) {
+    if (!project || restoringId) return;
+    const confirmed = window.confirm(
+      `确定恢复到“${snapshot.label}”吗？\n\n恢复前，Vibe Web 会先保留当前版本。`
+    );
+    if (!confirmed) return;
+    setRestoringId(snapshot.id);
+    setError("");
+    try {
+      const result = await window.vibe.restoreSnapshot(
+        project.root,
+        snapshot.id
+      );
+      if (!result.ok) {
+        setError(result.error);
+        return;
+      }
+      setProject(result.project);
+      setSnapshots(result.snapshots);
+      setShowSnapshots(false);
+      setNotice(`已恢复到：${snapshot.label}`);
+      window.setTimeout(() => webviewRef.current?.reload(), 250);
+    } finally {
+      setRestoringId("");
+    }
+  }
+
+  const visibleActivity = useMemo(
+    () => activity.filter((item) => item.text.trim()).slice(-7),
+    [activity]
+  );
+
+  if (!project) {
+    return (
+      <div className="app">
+        <EmptyState
+          onCreate={() => setShowCreate(true)}
+          onOpen={openProject}
+          opening={opening}
+        />
+        {showCreate ? (
+          <CreateDialog
+            busy={running}
+            onClose={() => setShowCreate(false)}
+            onSubmit={createProject}
+          />
+        ) : null}
+        {error ? (
+          <div className="toast toast--error">
+            <span>{error}</span>
+            <button onClick={() => setError("")} type="button">
+              <Icon name="x" size={15} />
+            </button>
+          </div>
+        ) : null}
+      </div>
+    );
+  }
+
+  return (
+    <div className="app app--workspace">
+      <header className="topbar">
+        <div className="brand">
+          <span className="brand-mark">
+            <span />
+            <span />
+          </span>
+          <span>vibe web</span>
+        </div>
+        <span className="topbar-divider" />
+        <button
+          className="project-switcher"
+          disabled={opening || running}
+          onClick={openProject}
+          title="切换项目"
+          type="button"
+        >
+          <span className="project-avatar">{project.name.slice(0, 1).toUpperCase()}</span>
+          <span>
+            <strong>{project.name}</strong>
+            <small>{project.framework.label}</small>
+          </span>
+          <Icon name="chevron" size={14} />
+        </button>
+        <div className="topbar-spacer" />
+        <span className="codex-state">
+          <span className={`status-light ${running ? "is-busy" : ""}`} />
+          {running ? "Codex 工作中" : "本地 Codex 已连接"}
+        </span>
+        <button
+          className="topbar-button"
+          onClick={() => {
+            loadSnapshots(project.root);
+            setShowSnapshots(true);
+          }}
+          type="button"
+        >
+          <Icon name="clock" size={16} />
+          快照
+          {snapshots.length ? (
+            <span className="count-badge">{snapshots.length}</span>
+          ) : null}
+        </button>
+        <button
+          aria-label="在文件夹中显示"
+          className="icon-button"
+          onClick={() => window.vibe.showInFolder(project.root)}
+          title="在文件夹中显示"
+          type="button"
+        >
+          <Icon name="folder" size={17} />
+        </button>
+      </header>
+
+      <div className="workspace">
+        <aside className="left-panel">
+          <div className="panel-heading">
+            <div>
+              <p className="eyebrow">Website map</p>
+              <h2>网站骨架</h2>
+            </div>
+            <button
+              aria-label="重新扫描"
+              className="icon-button"
+              onClick={async () => {
+                const result = await window.vibe.rescanProject(project.root);
+                if (result.ok) {
+                  setProject(result.project);
+                  webviewRef.current?.send("vibeweb:request-outline");
+                  setNotice("网站骨架已刷新");
+                }
+              }}
+              title="重新扫描"
+              type="button"
+            >
+              <Icon name="refresh" size={15} />
+            </button>
+          </div>
+          <div className="segmented">
+            <button
+              className={leftTab === "page" ? "is-active" : ""}
+              onClick={() => setLeftTab("page")}
+              type="button"
+            >
+              <Icon name="layers" size={14} />
+              页面结构
+            </button>
+            <button
+              className={leftTab === "source" ? "is-active" : ""}
+              onClick={() => setLeftTab("source")}
+              type="button"
+            >
+              <Icon name="code" size={14} />
+              源码
+            </button>
+          </div>
+          <div className="tree-scroll">
+            {leftTab === "page" ? (
+              outline?.nodes?.length ? (
+                <>
+                  <div className="page-root">
+                    <span className="page-root-icon">
+                      <Icon name="layers" size={15} />
+                    </span>
+                    <span>
+                      <strong>{outline.title || "当前页面"}</strong>
+                      <small>{pathLabel(outline.url)}</small>
+                    </span>
+                  </div>
+                  <div className="tree">
+                    {outline.nodes.map((node) => (
+                      <RuntimeNode
+                        key={node.id}
+                        node={node}
+                        onSelect={selectOutlineNode}
+                      />
+                    ))}
+                  </div>
+                </>
+              ) : (
+                <div className="tree-empty">
+                  <span className="mini-loader" />
+                  <p>预览载入后，这里会出现可点击的网站结构。</p>
+                </div>
+              )
+            ) : project.sourceOutline.length ? (
+              <div className="tree tree--source">
+                {project.sourceOutline.map((node) => (
+                  <ProjectNode key={node.id} node={node} />
+                ))}
+              </div>
+            ) : (
+              <div className="tree-empty">
+                <Icon name="code" size={26} />
+                <p>还没有识别到组件结构。</p>
+              </div>
+            )}
+          </div>
+          <div className="panel-footnote">
+            <span className="status-light" />
+            {outline?.nodes?.length || 0} 个页面节点
+          </div>
+        </aside>
+
+        <main className="preview-panel">
+          <div className="browser-toolbar">
+            <div className="browser-controls">
+              <button
+                aria-label="后退"
+                className="browser-button"
+                onClick={() => webviewRef.current?.goBack()}
+                type="button"
+              >
+                <Icon name="arrow-left" size={16} />
+              </button>
+              <button
+                aria-label="前进"
+                className="browser-button"
+                onClick={() => webviewRef.current?.goForward()}
+                type="button"
+              >
+                <Icon name="arrow-right" size={16} />
+              </button>
+              <button
+                aria-label="刷新"
+                className="browser-button"
+                onClick={() => webviewRef.current?.reload()}
+                type="button"
+              >
+                <Icon name="refresh" size={15} />
+              </button>
+            </div>
+            <div className="address-bar" title={address}>
+              <span className="secure-dot" />
+              <span>{trimMiddle(address || previewUrl, 70)}</span>
+            </div>
+            <button
+              className={`select-toggle ${selectMode ? "is-active" : ""}`}
+              onClick={() => setSelectMode((current) => !current)}
+              type="button"
+            >
+              <Icon name={selectMode ? "cursor" : "check"} size={15} />
+              {selectMode ? "正在点选" : "浏览模式"}
+              <kbd>V</kbd>
+            </button>
+          </div>
+
+          <div className="preview-stage">
+            {previewUrl && preloadUrl ? (
+              <webview
+                className="site-webview"
+                partition="vibeweb-preview"
+                preload={preloadUrl}
+                ref={(element) => {
+                  webviewRef.current =
+                    element as unknown as ElectronWebviewElement | null;
+                }}
+                src={previewUrl}
+              />
+            ) : needsInstall ? (
+              <div className="preview-message">
+                <span className="preview-message-icon">
+                  <Icon name="code" size={26} />
+                </span>
+                <h2>还差一步即可预览</h2>
+                <p>
+                  这是一个 {project.framework.label} 项目，需要先安装依赖。
+                  Vibe Web 会使用 {project.packageManager} 在项目目录中完成安装。
+                </p>
+                <button
+                  className="primary-action primary-action--small"
+                  disabled={installing}
+                  onClick={installDependencies}
+                  type="button"
+                >
+                  {installing ? (
+                    <span className="spinner" />
+                  ) : (
+                    <Icon name="plus" />
+                  )}
+                  {installing ? "正在安装依赖…" : "安装依赖并启动"}
+                </button>
+              </div>
+            ) : (
+              <div className="preview-message">
+                <span className="spinner spinner--dark spinner--large" />
+                <h2>正在启动网站预览</h2>
+              </div>
+            )}
+            {selectMode && previewUrl ? (
+              <div className="select-hint">
+                <Icon name="cursor" size={14} />
+                点击网页中的元素，将它加入右侧修改范围
+              </div>
+            ) : null}
+          </div>
+        </main>
+
+        <aside className="right-panel">
+          <div className="panel-heading panel-heading--right">
+            <div>
+              <p className="eyebrow">Direct Codex</p>
+              <h2>告诉我怎么改</h2>
+            </div>
+            <span className="selection-counter">{selections.length}/12</span>
+          </div>
+
+          <section className="selection-section">
+            <div className="section-title">
+              <span>修改范围</span>
+              {selections.length ? (
+                <button onClick={() => setSelections([])} type="button">
+                  清空
+                </button>
+              ) : null}
+            </div>
+            <div className="selection-list">
+              {selections.length ? (
+                selections.map((selection, index) => (
+                  <article className="selection-card" key={selection.id}>
+                    <button
+                      className="selection-card-main"
+                      onClick={() => revealSelection(selection)}
+                      title="在页面中定位"
+                      type="button"
+                    >
+                      <span className="selection-index">{index + 1}</span>
+                      <span>
+                        <strong>
+                          {selection.text ||
+                            selection.ariaLabel ||
+                            `<${selection.tag}>`}
+                        </strong>
+                        <small>
+                          {selection.componentStack?.[0]
+                            ? `${selection.componentStack[0]} · `
+                            : ""}
+                          {trimMiddle(selection.selector, 32)}
+                        </small>
+                      </span>
+                    </button>
+                    <button
+                      aria-label="移除选择"
+                      className="selection-remove"
+                      onClick={() => removeSelection(selection.id)}
+                      type="button"
+                    >
+                      <Icon name="x" size={13} />
+                    </button>
+                  </article>
+                ))
+              ) : (
+                <div className="selection-empty">
+                  <span className="dashed-cursor">
+                    <Icon name="cursor" size={19} />
+                  </span>
+                  <p>在中间网页或左侧骨架中点击元素</p>
+                  <small>也可以不选元素，直接提出全局修改</small>
+                </div>
+              )}
+            </div>
+          </section>
+
+          <form className="prompt-form" onSubmit={submitEdit}>
+            <div className="prompt-box">
+              <textarea
+                disabled={running}
+                onChange={(event) => setPrompt(event.target.value)}
+                onKeyDown={(event) => {
+                  if (
+                    event.key === "Enter" &&
+                    (event.metaKey || event.ctrlKey) &&
+                    prompt.trim()
+                  ) {
+                    event.preventDefault();
+                    event.currentTarget.form?.requestSubmit();
+                  }
+                }}
+                placeholder={
+                  selections.length
+                    ? "描述你希望这些元素如何变化…"
+                    : "描述一次全局修改，例如“让整体排版更有呼吸感”…"
+                }
+                value={prompt}
+              />
+              <div className="prompt-tools">
+                <span>Ctrl ↵ 发送</span>
+                <button
+                  aria-label="交给 Codex"
+                  disabled={!prompt.trim() || running}
+                  type="submit"
+                >
+                  {running ? <span className="spinner" /> : <Icon name="send" />}
+                </button>
+              </div>
+            </div>
+          </form>
+
+          <section className="activity-section">
+            <div className="section-title">
+              <span>Codex 动态</span>
+              {running ? <span className="working-label">正在执行</span> : null}
+            </div>
+            <div className="activity-list">
+              {visibleActivity.length ? (
+                visibleActivity.map((item, index) => (
+                  <div className="activity-item" key={`${item.type}-${index}`}>
+                    <span
+                      className={`activity-icon activity-icon--${item.type}`}
+                    >
+                      {item.type === "file" || item.type === "command" ? (
+                        <Icon name="code" size={13} />
+                      ) : item.type === "message" ? (
+                        <Icon name="sparkles" size={13} />
+                      ) : item.type === "usage" ? (
+                        <Icon name="check" size={13} />
+                      ) : (
+                        <span className={running ? "pulse-dot" : ""} />
+                      )}
+                    </span>
+                    <span>{item.text}</span>
+                  </div>
+                ))
+              ) : (
+                <div className="activity-empty">
+                  <span className="status-light" />
+                  Codex 已准备好
+                </div>
+              )}
+            </div>
+          </section>
+
+          <div className="snapshot-shortcut">
+            <span className="snapshot-shortcut-icon">
+              <Icon name="clock" size={16} />
+            </span>
+            <span>
+              <strong>修改会自动保存</strong>
+              <small>出问题时，随时回到前一个版本</small>
+            </span>
+            <button onClick={() => setShowSnapshots(true)} type="button">
+              查看
+            </button>
+          </div>
+        </aside>
+      </div>
+
+      {showSnapshots ? (
+        <SnapshotDrawer
+          busyId={restoringId}
+          onClose={() => setShowSnapshots(false)}
+          onRestore={restoreSnapshot}
+          snapshots={snapshots}
+        />
+      ) : null}
+      {error ? (
+        <div className="toast toast--error">
+          <span>{error}</span>
+          <button onClick={() => setError("")} type="button">
+            <Icon name="x" size={15} />
+          </button>
+        </div>
+      ) : null}
+      {notice ? (
+        <div className="toast toast--success">
+          <Icon name="check" size={16} />
+          <span>{notice}</span>
+        </div>
+      ) : null}
+    </div>
+  );
+}

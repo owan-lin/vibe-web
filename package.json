@@ -1,6 +1,6 @@
 {
   "name": "vibe-web",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "private": true,
   "description": "A visual, element-aware interface for directing Codex while building websites.",
   "author": "owan-lin",
@@ -15,6 +15,7 @@
     "dist:win": "npm run build && npm run generate:icons && electron-builder --win nsis portable",
     "start": "electron .",
     "test": "node --test --test-isolation=none tests/*.test.cjs",
+    "smoke:selection": "electron tests/electron-selection-smoke.cjs",
     "smoke:codex": "node scripts/codex-smoke.mjs",
     "check": "npm run test && npm run build"
   },

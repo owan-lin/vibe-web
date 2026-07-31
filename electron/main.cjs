@@ -1,4 +1,12 @@
-const { app, BrowserWindow, dialog, ipcMain, session, shell } = require("electron");
+const {
+  app,
+  BrowserWindow,
+  dialog,
+  ipcMain,
+  session,
+  shell,
+  webContents
+} = require("electron");
 const fs = require("node:fs");
 const path = require("node:path");
 const { pathToFileURL } = require("node:url");
@@ -8,6 +16,7 @@ const { scanProject } = require("./lib/project-scanner.cjs");
 const { SnapshotService } = require("./lib/snapshot-service.cjs");
 const { ProxySettingsService } = require("./lib/proxy-settings.cjs");
 const { ExportService, safeFileName } = require("./lib/export-service.cjs");
+const { createContextPacket } = require("./lib/context-packet.cjs");
 
 let mainWindow = null;
 let activeProject = null;
@@ -17,6 +26,36 @@ let codexService = null;
 let proxySettingsService = null;
 let exportService = null;
 let lastExportPath = null;
+let startupProjectRoot = null;
+
+const PREVIEW_VIEWPORTS = Object.freeze({
+  tablet: { width: 768, height: 1024 },
+  mobile: { width: 390, height: 844 }
+});
+
+function projectArgument(args = process.argv) {
+  for (let index = 0; index < args.length; index += 1) {
+    const argument = String(args[index] || "");
+    let candidate = "";
+    if (argument.startsWith("--project=")) {
+      candidate = argument.slice("--project=".length);
+    } else if (argument === "--project") {
+      candidate = String(args[index + 1] || "");
+    }
+    if (candidate) return path.resolve(candidate);
+  }
+  for (const argument of args.slice(1)) {
+    const candidate = String(argument || "").trim();
+    if (!candidate || candidate === "." || candidate.startsWith("-")) continue;
+    const resolved = path.resolve(candidate);
+    try {
+      if (fs.statSync(resolved).isDirectory()) return resolved;
+    } catch {
+      // Ignore unrelated Electron/Chromium arguments and missing paths.
+    }
+  }
+  return null;
+}
 
 function emit(channel, payload) {
   if (!mainWindow || mainWindow.isDestroyed()) return;
@@ -51,6 +90,17 @@ async function chooseProjectDirectory(options = {}) {
 }
 
 function registerIpc() {
+  ipcMain.handle("project:startup", async () => {
+    try {
+      if (!startupProjectRoot) return { ok: true, canceled: true };
+      activeProject = scanProject(startupProjectRoot);
+      startupProjectRoot = null;
+      return { ok: true, project: activeProject };
+    } catch (error) {
+      return toError(error);
+    }
+  });
+
   ipcMain.handle("proxy:get", async () => {
     try {
       return { ok: true, settings: await proxySettingsService.get() };
@@ -240,6 +290,38 @@ function registerIpc() {
     }
   });
 
+  ipcMain.handle(
+    "preview:set-viewport",
+    async (event, { webContentsId, preset }) => {
+      try {
+        if (!mainWindow || event.sender.id !== mainWindow.webContents.id) {
+          throw new Error("无权调整这个预览窗口。");
+        }
+        const guest = webContents.fromId(Number(webContentsId));
+        if (!guest || guest.isDestroyed() || guest.hostWebContents?.id !== event.sender.id) {
+          throw new Error("网页预览尚未准备好。");
+        }
+        if (preset === "desktop") {
+          guest.disableDeviceEmulation();
+          return { ok: true, viewport: null };
+        }
+        const viewport = PREVIEW_VIEWPORTS[preset];
+        if (!viewport) throw new Error("未知的预览尺寸。");
+        guest.enableDeviceEmulation({
+          screenPosition: "mobile",
+          screenSize: viewport,
+          viewPosition: { x: 0, y: 0 },
+          deviceScaleFactor: 1,
+          viewSize: viewport,
+          scale: 1
+        });
+        return { ok: true, viewport };
+      } catch (error) {
+        return toError(error);
+      }
+    }
+  );
+
   ipcMain.handle("preview:stop", async () => {
     await previewManager.stop();
     return { ok: true };
@@ -264,10 +346,17 @@ function registerIpc() {
   ipcMain.handle("codex:run", async (_event, payload) => {
     try {
       const root = assertActiveRoot(payload.root);
+      const context = createContextPacket(payload.selections, {
+        intent: payload.intent,
+        projectName: activeProject.name,
+        framework: activeProject.framework.label
+      });
       const result = await codexService.run({
         root,
         prompt: payload.prompt,
-        selections: Array.isArray(payload.selections) ? payload.selections : []
+        selections: context.selections,
+        intent: context.intent,
+        context
       });
       activeProject = scanProject(root);
       return {
@@ -406,6 +495,7 @@ app.whenReady().then(async () => {
   );
   const proxyConfiguration = await proxySettingsService.environment(process.env);
   codexService.setEnvironment(proxyConfiguration.environment);
+  startupProjectRoot = projectArgument();
   registerIpc();
   createWindow();
 

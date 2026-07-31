@@ -49,11 +49,38 @@ test("detects React + Vite and extracts named components", () => {
   );
 });
 
-test("framework detection reports Next.js as preview-only for the first MVP", () => {
+test("framework detection accepts Next.js for preview", () => {
   const framework = detectFramework("C:\\unused", {
     dependencies: { next: "^16.0.0", react: "^19.0.0" }
   });
 
   assert.equal(framework.id, "next");
-  assert.equal(framework.supported, false);
+  assert.equal(framework.supported, true);
+});
+
+test("detects Vue, Svelte, Astro, and custom dev-script projects", () => {
+  assert.equal(
+    detectFramework("C:\\unused", {
+      dependencies: { vue: "^3.0.0" },
+      devDependencies: { vite: "^8.0.0" }
+    }).id,
+    "vite-vue"
+  );
+  assert.equal(
+    detectFramework("C:\\unused", {
+      dependencies: { svelte: "^5.0.0" },
+      devDependencies: { vite: "^8.0.0" }
+    }).id,
+    "vite-svelte"
+  );
+  assert.equal(
+    detectFramework("C:\\unused", {
+      dependencies: { astro: "^6.0.0" }
+    }).id,
+    "astro"
+  );
+  assert.equal(
+    detectFramework("C:\\unused", { scripts: { dev: "serve ." } }).id,
+    "custom-dev"
+  );
 });

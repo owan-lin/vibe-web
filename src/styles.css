@@ -282,6 +282,11 @@ button:disabled {
   background: var(--lime-soft);
 }
 
+.topbar-button--review {
+  border-color: rgba(184, 241, 111, 0.16);
+  color: #b9d99a;
+}
+
 .topbar-button:hover,
 .icon-button:hover {
   color: #fff;
@@ -688,6 +693,33 @@ button:disabled {
   white-space: nowrap;
 }
 
+.viewport-switcher {
+  display: flex;
+  padding: 2px;
+  border: 1px solid #2b3032;
+  border-radius: 6px;
+  background: #111415;
+}
+
+.viewport-switcher button {
+  display: grid;
+  width: 24px;
+  height: 22px;
+  place-items: center;
+  border-radius: 4px;
+  color: #69716d;
+  background: transparent;
+}
+
+.viewport-switcher button:hover {
+  color: #c8cec8;
+}
+
+.viewport-switcher button.is-active {
+  color: var(--lime);
+  background: rgba(184, 241, 111, 0.09);
+}
+
 .secure-dot {
   width: 6px;
   height: 6px;
@@ -733,14 +765,31 @@ kbd {
 
 .preview-stage {
   position: relative;
+  display: flex;
   min-width: 0;
   min-height: 0;
+  justify-content: center;
   margin: 9px;
   overflow: hidden;
   border: 1px solid rgba(0, 0, 0, 0.5);
   border-radius: 7px;
-  background: #f5f5f2;
+  background: #202426;
   box-shadow: 0 10px 40px rgba(0, 0, 0, 0.2);
+}
+
+.preview-viewport {
+  min-width: 0;
+  height: 100%;
+  overflow: hidden;
+  background: #f5f5f2;
+  transition: width 180ms ease;
+}
+
+.preview-stage--tablet .preview-viewport,
+.preview-stage--mobile .preview-viewport {
+  max-width: calc(100% - 18px);
+  border-inline: 1px solid rgba(255, 255, 255, 0.13);
+  box-shadow: 0 0 35px rgba(0, 0, 0, 0.28);
 }
 
 .site-webview {
@@ -884,9 +933,9 @@ kbd {
 }
 
 .selection-card {
-  display: flex;
+  display: grid;
   min-width: 0;
-  align-items: center;
+  grid-template-columns: minmax(0, 1fr) 27px;
   margin-bottom: 5px;
   border: 1px solid #2c3234;
   border-radius: 6px;
@@ -906,6 +955,40 @@ kbd {
   padding: 7px 4px 7px 7px;
   background: transparent;
   text-align: left;
+}
+
+.selection-card-actions {
+  display: flex;
+  min-width: 0;
+  grid-column: 1 / -1;
+  align-items: center;
+  gap: 3px;
+  padding: 0 7px 6px 36px;
+}
+
+.selection-card-actions button {
+  height: 19px;
+  padding: 0 6px;
+  border: 1px solid #303638;
+  border-radius: 4px;
+  color: #7c857f;
+  background: #131718;
+  font-size: 7px;
+}
+
+.selection-card-actions button:hover {
+  border-color: rgba(184, 241, 111, 0.25);
+  color: var(--lime);
+}
+
+.selection-card-actions > span {
+  overflow: hidden;
+  margin-left: auto;
+  color: #4d5550;
+  font-family: "DM Mono", monospace;
+  font-size: 6.5px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .selection-card-main > span:last-child {
@@ -967,6 +1050,39 @@ kbd {
 .prompt-form {
   padding: 12px 13px;
   border-bottom: 1px solid var(--line);
+}
+
+.intent-picker {
+  display: flex;
+  gap: 4px;
+  margin-bottom: 7px;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.intent-picker::-webkit-scrollbar {
+  display: none;
+}
+
+.intent-picker button {
+  height: 23px;
+  flex: 0 0 auto;
+  padding: 0 7px;
+  border: 1px solid #2c3234;
+  border-radius: 5px;
+  color: #707873;
+  background: #15191a;
+  font-size: 7px;
+}
+
+.intent-picker button:hover {
+  color: #b8c0ba;
+}
+
+.intent-picker button.is-active {
+  border-color: rgba(184, 241, 111, 0.28);
+  color: var(--lime);
+  background: var(--lime-soft);
 }
 
 .prompt-box {
@@ -1737,6 +1853,211 @@ kbd {
   background: #141718;
   box-shadow: -20px 0 70px rgba(0, 0, 0, 0.33);
   animation: slide-in 180ms ease-out;
+}
+
+.review-drawer {
+  display: flex;
+  width: min(540px, 94vw);
+  flex-direction: column;
+  overflow: hidden;
+}
+
+.review-summary {
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  margin-top: 17px;
+  padding: 12px;
+  border: 1px solid rgba(184, 241, 111, 0.18);
+  border-radius: 9px;
+  background: rgba(184, 241, 111, 0.045);
+}
+
+.review-summary-mark {
+  display: grid;
+  width: 38px;
+  height: 38px;
+  flex: 0 0 auto;
+  place-items: center;
+  border-radius: 10px;
+  color: #12160f;
+  background: var(--lime);
+}
+
+.review-summary strong {
+  color: #e1e6de;
+  font-size: 11px;
+}
+
+.review-summary p {
+  display: flex;
+  gap: 8px;
+  margin: 5px 0 0;
+  color: #68716b;
+  font-size: 8px;
+}
+
+.diff-add,
+.review-files em {
+  color: #a8e76a;
+  font-style: normal;
+}
+
+.diff-delete,
+.review-files b {
+  color: #ff8c86;
+  font-weight: 500;
+}
+
+.review-message {
+  margin-top: 12px;
+  padding: 10px 11px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: #111415;
+}
+
+.review-message > span {
+  color: #69716c;
+  font-family: "DM Mono", monospace;
+  font-size: 7px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.review-message p {
+  display: -webkit-box;
+  overflow: hidden;
+  margin: 7px 0 0;
+  color: #aab2ac;
+  font-size: 9px;
+  line-height: 1.6;
+  white-space: pre-wrap;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 6;
+}
+
+.review-files {
+  min-height: 0;
+  margin-top: 12px;
+  overflow: auto;
+}
+
+.review-files article {
+  display: grid;
+  grid-template-columns: 48px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 8px;
+  min-height: 37px;
+  padding: 6px 8px;
+  border-bottom: 1px solid var(--line);
+}
+
+.review-files strong {
+  overflow: hidden;
+  color: #bac1bb;
+  font-family: "Cascadia Mono", Consolas, monospace;
+  font-size: 8px;
+  font-weight: 500;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.review-files small {
+  display: flex;
+  gap: 6px;
+  font-family: "DM Mono", monospace;
+  font-size: 7px;
+}
+
+.file-status {
+  display: inline-grid;
+  height: 19px;
+  place-items: center;
+  border-radius: 4px;
+  color: #858e88;
+  background: #24292a;
+  font-size: 7px;
+}
+
+.file-status--added {
+  color: #a8e76a;
+  background: rgba(184, 241, 111, 0.08);
+}
+
+.file-status--deleted {
+  color: #ff8c86;
+  background: rgba(255, 125, 120, 0.08);
+}
+
+.file-status--renamed {
+  color: #82c8fa;
+  background: rgba(111, 184, 241, 0.08);
+}
+
+.review-patch {
+  margin-top: 10px;
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  background: #0e1112;
+}
+
+.review-patch summary {
+  padding: 9px 10px;
+  color: #858e88;
+  cursor: pointer;
+  font-size: 8px;
+}
+
+.review-patch pre {
+  max-height: 260px;
+  margin: 0;
+  overflow: auto;
+  padding: 11px;
+  border-top: 1px solid var(--line);
+  color: #9fa8a2;
+  font: 7.5px/1.55 "Cascadia Mono", Consolas, monospace;
+  white-space: pre-wrap;
+}
+
+.review-patch small {
+  display: block;
+  padding: 0 10px 9px;
+  color: #68706b;
+  font-size: 7px;
+}
+
+.review-actions {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  margin-top: auto;
+  padding-top: 13px;
+}
+
+.review-actions > button {
+  display: inline-flex;
+  height: 31px;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 0 10px;
+  border-radius: 6px;
+  font-size: 8px;
+}
+
+.review-actions .primary-action {
+  margin-left: auto;
+}
+
+.review-secondary {
+  color: #929a95;
+  background: #202426;
+}
+
+.review-revert {
+  color: #ff9b95;
+  background: rgba(255, 125, 120, 0.07);
 }
 
 .drawer-header {

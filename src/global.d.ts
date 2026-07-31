@@ -24,6 +24,7 @@ declare global {
     src: string;
     send: (channel: string, ...args: unknown[]) => void;
     reload: () => void;
+    getWebContentsId: () => number;
     getURL: () => string;
     canGoBack: () => boolean;
     canGoForward: () => boolean;

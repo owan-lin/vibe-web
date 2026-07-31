@@ -57,3 +57,44 @@ test("stream items are reduced to concise UI activities", () => {
     }
   );
 });
+
+test("edit prompt carries semantic locators, viewport, and task intent", () => {
+  const prompt = buildEditPrompt({
+    prompt: "只修复手机端按钮溢出",
+    intent: "responsive",
+    context: {
+      version: 2,
+      summary: { selectionCount: 1, pageCount: 1 }
+    },
+    selections: [
+      {
+        url: "http://127.0.0.1:4173/pricing",
+        page: {
+          title: "Pricing",
+          path: "/pricing",
+          viewport: { width: 390, height: 844, devicePixelRatio: 2 }
+        },
+        tag: "button",
+        role: "button",
+        name: "立即开始",
+        fingerprint: "vw-mobile-cta",
+        selector: "button.cta",
+        locatorCandidates: ["[data-testid=cta]"],
+        ancestry: ["html", "body", "main", "button.cta"],
+        componentStack: ["PricingCard"],
+        nearby: { heading: "选择方案" },
+        state: { visible: "true" },
+        attributes: { "data-testid": "cta" },
+        rect: { width: 420, height: 44 },
+        styles: { display: "flex" },
+        outerHTML: '<button data-testid="cta">立即开始</button>'
+      }
+    ]
+  });
+
+  assert.match(prompt, /responsive/);
+  assert.match(prompt, /390×844/);
+  assert.match(prompt, /vw-mobile-cta/);
+  assert.match(prompt, /data-testid=cta/);
+  assert.match(prompt, /上下文包版本：v2/);
+});

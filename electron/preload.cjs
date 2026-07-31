@@ -7,11 +7,14 @@ function subscribe(channel, callback) {
 }
 
 contextBridge.exposeInMainWorld("vibe", {
+  getStartupProject: () => ipcRenderer.invoke("project:startup"),
   selectProject: () => ipcRenderer.invoke("project:select"),
   createProject: (prompt) => ipcRenderer.invoke("project:create", { prompt }),
   rescanProject: (root) => ipcRenderer.invoke("project:rescan", { root }),
   showInFolder: (root) => ipcRenderer.invoke("project:show-in-folder", { root }),
   startPreview: (root) => ipcRenderer.invoke("preview:start", { root }),
+  setPreviewViewport: (webContentsId, preset) =>
+    ipcRenderer.invoke("preview:set-viewport", { webContentsId, preset }),
   stopPreview: () => ipcRenderer.invoke("preview:stop"),
   installDependencies: (root) => ipcRenderer.invoke("project:install", { root }),
   runCodex: (payload) => ipcRenderer.invoke("codex:run", payload),

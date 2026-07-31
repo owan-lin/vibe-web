@@ -89,9 +89,26 @@ function detectFramework(root, packageJson) {
     return {
       id: "next",
       label: "Next.js",
-      supported: false,
+      supported: true,
       note: "可以预览与选取元素，源码定位优化将在后续版本加入。"
     };
+  }
+  if (dependencies.astro) {
+    return { id: "astro", label: "Astro", supported: true };
+  }
+  if (dependencies["@sveltejs/kit"]) {
+    return {
+      id: "sveltekit",
+      label: "SvelteKit",
+      supported: true,
+      note: "可以预览和选取元素；发布目录取决于项目适配器配置。"
+    };
+  }
+  if (dependencies.svelte && dependencies.vite) {
+    return { id: "vite-svelte", label: "Svelte + Vite", supported: true };
+  }
+  if (dependencies.vue && dependencies.vite) {
+    return { id: "vite-vue", label: "Vue + Vite", supported: true };
   }
   if (dependencies.vite && dependencies.react) {
     return { id: "vite-react", label: "React + Vite", supported: true };
@@ -105,6 +122,14 @@ function detectFramework(root, packageJson) {
       label: "React",
       supported: true,
       note: "将使用项目现有的 dev 脚本启动。"
+    };
+  }
+  if (packageJson?.scripts?.dev) {
+    return {
+      id: "custom-dev",
+      label: "Custom web app",
+      supported: true,
+      note: "将使用项目现有的 dev 脚本启动预览。"
     };
   }
   if (
@@ -135,7 +160,7 @@ function extractComponents(root, fileTree) {
   function collect(nodes) {
     for (const node of nodes) {
       if (node.type === "directory") collect(node.children || []);
-      else if (/\.(jsx?|tsx?)$/i.test(node.path)) files.push(node.path);
+      else if (/\.(jsx?|tsx?|vue|svelte|astro)$/i.test(node.path)) files.push(node.path);
     }
   }
   collect(fileTree);
@@ -152,6 +177,10 @@ function extractComponents(root, fileTree) {
     }
 
     const names = new Set();
+    if (/\.(vue|svelte|astro)$/i.test(file)) {
+      const inferred = path.basename(file, path.extname(file));
+      if (/^[A-Z][A-Za-z0-9_]*$/.test(inferred)) names.add(inferred);
+    }
     const patterns = [
       /(?:export\s+default\s+)?function\s+([A-Z][A-Za-z0-9_]*)\s*\(/g,
       /(?:export\s+)?const\s+([A-Z][A-Za-z0-9_]*)\s*=\s*(?:\([^)]*\)|[A-Za-z0-9_]+)\s*=>/g,

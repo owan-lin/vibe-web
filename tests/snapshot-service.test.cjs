@@ -62,3 +62,32 @@ test("keeps only the configured number of rolling snapshot entries", async () =>
   assert.equal(list[0].label, "版本 3");
   assert.equal(list[1].label, "版本 2");
 });
+
+test("summarizes files and line counts between snapshots", async () => {
+  const fixture = fs.mkdtempSync(path.join(os.tmpdir(), "vibeweb-diff-"));
+  const project = path.join(fixture, "project");
+  const store = path.join(fixture, "store");
+  fs.mkdirSync(project);
+  fs.writeFileSync(path.join(project, "index.html"), "<h1>Before</h1>\n");
+  const snapshots = new SnapshotService(store, 20);
+  const before = await snapshots.create(project, { label: "before" });
+
+  fs.writeFileSync(
+    path.join(project, "index.html"),
+    "<h1>After</h1>\n<p>More context</p>\n"
+  );
+  fs.writeFileSync(path.join(project, "style.css"), "h1 { color: lime; }\n");
+  const after = await snapshots.create(project, { label: "after" });
+
+  const summary = await snapshots.diff(
+    project,
+    before.commitSha,
+    after.commitSha
+  );
+
+  assert.equal(summary.files.length, 2);
+  assert.ok(summary.files.some((file) => file.path === "index.html"));
+  assert.ok(summary.files.some((file) => file.path === "style.css"));
+  assert.ok(summary.additions >= 2);
+  assert.match(summary.patch, /More context/);
+});

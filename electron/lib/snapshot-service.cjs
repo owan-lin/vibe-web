@@ -52,6 +52,49 @@ function isInside(root, target) {
   return relative && !relative.startsWith("..") && !path.isAbsolute(relative);
 }
 
+function assertCommitSha(value) {
+  const sha = String(value || "");
+  if (!/^[a-f0-9]{7,64}$/i.test(sha)) {
+    throw new Error("Invalid snapshot commit identifier.");
+  }
+  return sha;
+}
+
+function changeStatus(value) {
+  const code = String(value || "").charAt(0);
+  if (code === "A") return "added";
+  if (code === "M") return "modified";
+  if (code === "D") return "deleted";
+  if (code === "R" || code === "C") return "renamed";
+  return "unknown";
+}
+
+function parseChangeSummary(nameStatus, numstat, patch, patchLimit = 16_000) {
+  const statusLines = String(nameStatus || "").split(/\r?\n/).filter(Boolean);
+  const numberLines = String(numstat || "").split(/\r?\n/).filter(Boolean);
+  const files = statusLines.map((line, index) => {
+    const parts = line.split("\t");
+    const numbers = (numberLines[index] || "").split("\t");
+    const additions = Number.parseInt(numbers[0], 10);
+    const deletions = Number.parseInt(numbers[1], 10);
+    return {
+      path: parts.length > 2 ? `${parts[1]} → ${parts[2]}` : parts[1] || "unknown",
+      status: changeStatus(parts[0]),
+      additions: Number.isFinite(additions) ? additions : 0,
+      deletions: Number.isFinite(deletions) ? deletions : 0
+    };
+  });
+  const fullPatch = String(patch || "");
+
+  return {
+    files,
+    additions: files.reduce((total, file) => total + file.additions, 0),
+    deletions: files.reduce((total, file) => total + file.deletions, 0),
+    patch: fullPatch.slice(0, patchLimit),
+    truncated: fullPatch.length > patchLimit
+  };
+}
+
 class SnapshotService {
   constructor(baseDirectory, limit = 20) {
     this.baseDirectory = baseDirectory;
@@ -180,6 +223,29 @@ class SnapshotService {
     return result.stdout.split("\0").filter(Boolean);
   }
 
+  async diff(root, fromCommit, toCommit) {
+    await this.ensure(root);
+    const from = assertCommitSha(fromCommit);
+    const to = assertCommitSha(toCommit);
+    if (from === to) return parseChangeSummary("", "", "");
+
+    const [names, numbers, patch] = await Promise.all([
+      this.git(root, ["diff", "--name-status", "-M", from, to, "--", "."]),
+      this.git(root, ["diff", "--numstat", "-M", from, to, "--", "."]),
+      this.git(root, [
+        "diff",
+        "--no-ext-diff",
+        "--unified=3",
+        from,
+        to,
+        "--",
+        "."
+      ])
+    ]);
+
+    return parseChangeSummary(names.stdout, numbers.stdout, patch.stdout);
+  }
+
   async restore(root, snapshotId) {
     await this.ensure(root);
     const snapshots = await this.readMetadata(root);
@@ -216,5 +282,6 @@ class SnapshotService {
 module.exports = {
   SNAPSHOT_EXCLUDES,
   SnapshotService,
+  parseChangeSummary,
   projectId
 };

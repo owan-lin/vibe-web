@@ -30,6 +30,7 @@ export type RuntimeOutlineNode = {
   id: string;
   label: string;
   tag: string;
+  role?: string;
   selector: string;
   children: RuntimeOutlineNode[];
 };
@@ -42,14 +43,37 @@ export type RuntimeOutline = {
 
 export type ElementSelection = {
   id: string;
+  fingerprint: string;
+  capturedAt: string;
   url: string;
+  page: {
+    title: string;
+    path: string;
+    viewport: {
+      width: number;
+      height: number;
+      devicePixelRatio: number;
+    };
+    scroll: {
+      x: number;
+      y: number;
+    };
+  };
   selector: string;
+  locatorCandidates: string[];
   tag: string;
+  role: string;
+  name: string;
   text: string;
   ariaLabel: string;
   outerHTML: string;
   ancestry: string[];
   componentStack: string[];
+  nearby: Record<string, string>;
+  attributes: Record<string, string>;
+  state: Record<string, string>;
+  parent: Record<string, string>;
+  children: Record<string, string>[];
   source?: {
     fileName?: string;
     lineNumber?: number;
@@ -62,6 +86,28 @@ export type ElementSelection = {
     height: number;
   };
   styles: Record<string, string>;
+};
+
+export type EditIntent =
+  | "change"
+  | "fix"
+  | "responsive"
+  | "polish"
+  | "refactor";
+
+export type ChangeFile = {
+  path: string;
+  status: "added" | "modified" | "deleted" | "renamed" | "unknown";
+  additions: number;
+  deletions: number;
+};
+
+export type ChangeSummary = {
+  files: ChangeFile[];
+  additions: number;
+  deletions: number;
+  patch: string;
+  truncated: boolean;
 };
 
 export type Snapshot = {
@@ -116,6 +162,11 @@ export type WebsiteExport = {
 };
 
 export type VibeApi = {
+  getStartupProject: () => Promise<
+    IpcResult<{
+      project?: ProjectInfo;
+    }>
+  >;
   selectProject: () => Promise<IpcResult<{ project: ProjectInfo }>>;
   createProject: (
     prompt: string
@@ -127,6 +178,14 @@ export type VibeApi = {
   startPreview: (
     root: string
   ) => Promise<IpcResult<{ preview: PreviewInfo; project: ProjectInfo }>>;
+  setPreviewViewport: (
+    webContentsId: number,
+    preset: "desktop" | "tablet" | "mobile"
+  ) => Promise<
+    IpcResult<{
+      viewport: { width: number; height: number } | null;
+    }>
+  >;
   stopPreview: () => Promise<IpcResult>;
   installDependencies: (
     root: string
@@ -135,6 +194,7 @@ export type VibeApi = {
     root: string;
     prompt: string;
     selections: ElementSelection[];
+    intent: EditIntent;
   }) => Promise<
     IpcResult<{
       result: CodexRunResult;
@@ -199,4 +259,5 @@ export type CodexRunResult = {
   before: Snapshot;
   after: Snapshot;
   finalResponse: string;
+  changes: ChangeSummary;
 };

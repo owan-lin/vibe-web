@@ -9,6 +9,8 @@ import {
 } from "react";
 import type {
   Activity,
+  CodexRunResult,
+  EditIntent,
   ElementSelection,
   ExportKind,
   IpcResult,
@@ -32,11 +34,15 @@ type IconName =
   | "download"
   | "folder"
   | "layers"
+  | "monitor"
+  | "phone"
   | "plus"
   | "refresh"
   | "send"
   | "sparkles"
+  | "tablet"
   | "trash"
+  | "undo"
   | "x";
 
 const iconPaths: Record<IconName, ReactNode> = {
@@ -67,6 +73,18 @@ const iconPaths: Record<IconName, ReactNode> = {
       <path d="m3 12 9 5 9-5M3 16l9 5 9-5" />
     </>
   ),
+  monitor: (
+    <>
+      <rect height="13" rx="2" width="19" x="2.5" y="3" />
+      <path d="M8 21h8m-4-5v5" />
+    </>
+  ),
+  phone: (
+    <>
+      <rect height="21" rx="2.5" width="12" x="6" y="1.5" />
+      <path d="M10 18.5h4" />
+    </>
+  ),
   plus: <path d="M12 5v14M5 12h14" />,
   refresh: (
     <>
@@ -81,10 +99,22 @@ const iconPaths: Record<IconName, ReactNode> = {
       <path d="m5 14 .8 2.2L8 17l-2.2.8L5 20l-.8-2.2L2 17l2.2-.8L5 14Zm13-1 .7 1.8 1.8.7-1.8.7L18 18l-.7-1.8-1.8-.7 1.8-.7L18 13Z" />
     </>
   ),
+  tablet: (
+    <>
+      <rect height="17" rx="2" width="21" x="1.5" y="3.5" />
+      <path d="M18 10h.01" />
+    </>
+  ),
   trash: (
     <>
       <path d="M5 7h14M9 7V4h6v3m2 0-1 13H8L7 7" />
       <path d="M10 11v5m4-5v5" />
+    </>
+  ),
+  undo: (
+    <>
+      <path d="M9 7 4 12l5 5" />
+      <path d="M5 12h8a6 6 0 0 1 6 6" />
     </>
   ),
   x: <path d="m7 7 10 10M17 7 7 17" />
@@ -133,6 +163,50 @@ function trimMiddle(value: string, max = 52) {
   if (value.length <= max) return value;
   const half = Math.floor((max - 1) / 2);
   return `${value.slice(0, half)}…${value.slice(-half)}`;
+}
+
+function countOutlineNodes(nodes: RuntimeOutlineNode[] = []): number {
+  return nodes.reduce(
+    (count, node) => count + 1 + countOutlineNodes(node.children || []),
+    0
+  );
+}
+
+type ViewportPreset = "desktop" | "tablet" | "mobile";
+
+const VIEWPORTS: Record<
+  ViewportPreset,
+  { label: string; width: number | null; icon: IconName }
+> = {
+  desktop: { label: "自适应", width: null, icon: "monitor" },
+  tablet: { label: "平板 768", width: 768, icon: "tablet" },
+  mobile: { label: "手机 390", width: 390, icon: "phone" }
+};
+
+const EDIT_INTENTS: {
+  id: EditIntent;
+  label: string;
+  hint: string;
+}[] = [
+  { id: "change", label: "精确修改", hint: "按描述直接改变选中区域" },
+  { id: "fix", label: "修复问题", hint: "先定位根因，再完成最小修复" },
+  { id: "responsive", label: "响应式", hint: "针对当前尺寸并检查相邻断点" },
+  { id: "polish", label: "视觉润色", hint: "保持风格，优化排版与交互反馈" },
+  { id: "refactor", label: "组件重构", hint: "保持外观行为，改善复用与维护" }
+];
+
+function mergeSelections(
+  current: ElementSelection[],
+  incoming: ElementSelection[]
+) {
+  const merged = [...current];
+  for (const selection of incoming) {
+    if (!selection?.id) continue;
+    const existing = merged.findIndex((item) => item.id === selection.id);
+    if (existing >= 0) merged[existing] = selection;
+    else merged.push(selection);
+  }
+  return merged.slice(-20);
 }
 
 function ProjectNode({
@@ -504,7 +578,7 @@ function ExportDialog({
   onReveal: (filePath: string) => void;
   onStart: (kind: ExportKind) => void;
 }) {
-  const publishSupported = framework.id !== "next";
+  const publishSupported = !["next", "sveltekit"].includes(framework.id);
   const [kind, setKind] = useState<ExportKind>(
     publishSupported ? "publish" : "source"
   );
@@ -723,6 +797,106 @@ function SnapshotDrawer({
   );
 }
 
+function ReviewDrawer({
+  onClose,
+  onRevert,
+  onSnapshots,
+  result
+}: {
+  onClose: () => void;
+  onRevert: () => void;
+  onSnapshots: () => void;
+  result: CodexRunResult;
+}) {
+  const statusLabels = {
+    added: "新增",
+    modified: "修改",
+    deleted: "删除",
+    renamed: "重命名",
+    unknown: "变更"
+  };
+
+  return (
+    <div className="drawer-backdrop" onMouseDown={onClose} role="presentation">
+      <aside
+        aria-label="修改审阅"
+        className="snapshot-drawer review-drawer"
+        onMouseDown={(event) => event.stopPropagation()}
+      >
+        <div className="drawer-header">
+          <div>
+            <p className="eyebrow">Change review</p>
+            <h2>本次修改</h2>
+          </div>
+          <button className="icon-button" onClick={onClose} type="button">
+            <Icon name="x" />
+          </button>
+        </div>
+        <div className="review-summary">
+          <span className="review-summary-mark">
+            <Icon name="check" size={22} />
+          </span>
+          <div>
+            <strong>
+              {result.changes.files.length
+                ? `${result.changes.files.length} 个文件发生变化`
+                : "Codex 已完成，未检测到文件变化"}
+            </strong>
+            <p>
+              <span className="diff-add">+{result.changes.additions}</span>
+              <span className="diff-delete">−{result.changes.deletions}</span>
+              修改前后都已自动保存
+            </p>
+          </div>
+        </div>
+        {result.finalResponse ? (
+          <section className="review-message">
+            <span>Codex 总结</span>
+            <p>{result.finalResponse}</p>
+          </section>
+        ) : null}
+        <div className="review-files">
+          {result.changes.files.map((file) => (
+            <article key={`${file.status}-${file.path}`}>
+              <span className={`file-status file-status--${file.status}`}>
+                {statusLabels[file.status]}
+              </span>
+              <strong title={file.path}>{file.path}</strong>
+              <small>
+                <em>+{file.additions}</em>
+                <b>−{file.deletions}</b>
+              </small>
+            </article>
+          ))}
+        </div>
+        {result.changes.patch ? (
+          <details className="review-patch">
+            <summary>查看代码 Diff</summary>
+            <pre>{result.changes.patch}</pre>
+            {result.changes.truncated ? (
+              <small>Diff 较长，这里只显示前 16,000 个字符。</small>
+            ) : null}
+          </details>
+        ) : null}
+        <div className="review-actions">
+          <button className="review-secondary" onClick={onSnapshots} type="button">
+            <Icon name="clock" size={15} />
+            全部快照
+          </button>
+          <button className="review-revert" onClick={onRevert} type="button">
+            <Icon name="undo" size={15} />
+            恢复修改前
+          </button>
+          <button className="primary-action primary-action--small" onClick={onClose} type="button">
+            <Icon name="check" size={15} />
+            接受并继续
+          </button>
+        </div>
+      </aside>
+    </div>
+  );
+}
+
 export default function App() {
   const [project, setProject] = useState<ProjectInfo | null>(null);
   const [previewUrl, setPreviewUrl] = useState("");
@@ -731,6 +905,8 @@ export default function App() {
   const [outline, setOutline] = useState<RuntimeOutline | null>(null);
   const [selections, setSelections] = useState<ElementSelection[]>([]);
   const [prompt, setPrompt] = useState("");
+  const [intent, setIntent] = useState<EditIntent>("change");
+  const [viewport, setViewport] = useState<ViewportPreset>("desktop");
   const [selectMode, setSelectMode] = useState(true);
   const [leftTab, setLeftTab] = useState<"page" | "source">("page");
   const [activity, setActivity] = useState<Activity[]>([]);
@@ -743,6 +919,8 @@ export default function App() {
   const [showProxy, setShowProxy] = useState(false);
   const [showExport, setShowExport] = useState(false);
   const [showSnapshots, setShowSnapshots] = useState(false);
+  const [showReview, setShowReview] = useState(false);
+  const [lastRun, setLastRun] = useState<CodexRunResult | null>(null);
   const [proxySettings, setProxySettings] = useState<ProxySettings | null>(null);
   const [savingProxy, setSavingProxy] = useState(false);
   const [exporting, setExporting] = useState(false);
@@ -753,6 +931,25 @@ export default function App() {
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
   const webviewRef = useRef<ElectronWebviewElement | null>(null);
+  const startupAttempted = useRef(false);
+
+  const applyPreviewViewport = useCallback(
+    async (webview: ElectronWebviewElement, preset: ViewportPreset) => {
+      try {
+        const webContentsId = webview.getWebContentsId?.();
+        if (!webContentsId) return;
+        const result = await window.vibe.setPreviewViewport(webContentsId, preset);
+        if (!result.ok) {
+          setError(result.error);
+          return;
+        }
+        window.setTimeout(() => webview.send("vibeweb:request-outline"), 80);
+      } catch {
+        // The guest may not be attached yet. Its dom-ready handler retries this.
+      }
+    },
+    []
+  );
 
   const addActivity = useCallback((next: Activity) => {
     setActivity((current) => [...current, next].slice(-80));
@@ -767,6 +964,28 @@ export default function App() {
       if (result.ok) setProxySettings(result.settings);
       else setError(result.error);
     });
+    if (!startupAttempted.current) {
+      startupAttempted.current = true;
+      window.vibe.getStartupProject().then(async (result) => {
+        if (!result.ok) {
+          setError(result.error);
+          return;
+        }
+        if (!result.project) return;
+        setOpening(true);
+        setProject(result.project);
+        setSelections([]);
+        setOutline(null);
+        try {
+          await Promise.all([
+            startPreview(result.project),
+            loadSnapshots(result.project.root)
+          ]);
+        } finally {
+          setOpening(false);
+        }
+      });
+    }
     const offCodex = window.vibe.onCodexActivity(addActivity);
     const offPreview = window.vibe.onPreviewLog(({ text }) => {
       const clean = text.trim();
@@ -800,8 +1019,13 @@ export default function App() {
     const webview = webviewRef.current;
     if (!webview || !previewUrl) return;
 
-    const onReady = () => {
+    const onReady = async () => {
+      await applyPreviewViewport(webview, viewport);
       webview.send("vibeweb:set-select-mode", selectMode);
+      webview.send(
+        "vibeweb:set-selections",
+        selections.map((selection) => selection.selector)
+      );
       webview.send("vibeweb:request-outline");
       setAddress(webview.getURL() || previewUrl);
     };
@@ -814,10 +1038,12 @@ export default function App() {
       if (event.channel === "vibeweb:selection") {
         const selection = event.args?.[0] as ElementSelection;
         if (!selection?.id) return;
-        setSelections((current) => {
-          if (current.some((item) => item.id === selection.id)) return current;
-          return [...current, selection].slice(-12);
-        });
+        setSelections((current) => mergeSelections(current, [selection]));
+      }
+      if (event.channel === "vibeweb:selections") {
+        const incoming = event.args?.[0] as ElementSelection[];
+        if (!Array.isArray(incoming)) return;
+        setSelections((current) => mergeSelections(current, incoming));
       }
     };
     const onNavigate = () => {
@@ -835,11 +1061,24 @@ export default function App() {
       webview.removeEventListener("did-navigate", onNavigate);
       webview.removeEventListener("did-navigate-in-page", onNavigate);
     };
-  }, [previewUrl]);
+  }, [applyPreviewViewport, previewUrl, selections, selectMode, viewport]);
+
+  useEffect(() => {
+    const webview = webviewRef.current;
+    if (!webview || !previewUrl) return;
+    void applyPreviewViewport(webview, viewport);
+  }, [applyPreviewViewport, previewUrl, viewport]);
 
   useEffect(() => {
     webviewRef.current?.send("vibeweb:set-select-mode", selectMode);
   }, [selectMode]);
+
+  useEffect(() => {
+    webviewRef.current?.send(
+      "vibeweb:set-selections",
+      selections.map((selection) => selection.selector)
+    );
+  }, [selections]);
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
@@ -901,6 +1140,9 @@ export default function App() {
       if (result.canceled || !result.project) return;
       setProject(result.project);
       setSelections([]);
+      setLastRun(null);
+      setShowReview(false);
+      setViewport("desktop");
       setOutline(null);
       await Promise.all([
         startPreview(result.project),
@@ -927,6 +1169,8 @@ export default function App() {
       setShowCreate(false);
       setProject(result.project);
       setSelections([]);
+      setLastRun(result.result || null);
+      setViewport("desktop");
       await loadSnapshots(result.project.root);
       await startPreview(result.project);
     } finally {
@@ -1021,6 +1265,16 @@ export default function App() {
     webviewRef.current?.send("vibeweb:reveal-selector", selection.selector);
   }
 
+  function selectRelated(
+    selection: ElementSelection,
+    relation: "parent" | "section" | "similar"
+  ) {
+    webviewRef.current?.send("vibeweb:select-related", {
+      selector: selection.selector,
+      relation
+    });
+  }
+
   async function submitEdit(event: FormEvent) {
     event.preventDefault();
     if (!project || !prompt.trim() || running) return;
@@ -1031,7 +1285,8 @@ export default function App() {
       const result = await window.vibe.runCodex({
         root: project.root,
         prompt: prompt.trim(),
-        selections
+        selections,
+        intent
       });
       if (!result.ok) {
         setError(result.error);
@@ -1039,6 +1294,8 @@ export default function App() {
       }
       setProject(result.project);
       setSnapshots(result.snapshots);
+      setLastRun(result.result);
+      setShowReview(true);
       setPrompt("");
       setNotice("Codex 已完成修改，并保存了快照");
       window.setTimeout(() => {
@@ -1169,6 +1426,17 @@ export default function App() {
           <Icon name="download" size={16} />
           导出网站
         </button>
+        {lastRun ? (
+          <button
+            className="topbar-button topbar-button--review"
+            onClick={() => setShowReview(true)}
+            type="button"
+          >
+            <Icon name="check" size={16} />
+            最近修改
+            <span className="count-badge">{lastRun.changes.files.length}</span>
+          </button>
+        ) : null}
         <button
           className="topbar-button"
           onClick={() => {
@@ -1280,7 +1548,7 @@ export default function App() {
           </div>
           <div className="panel-footnote">
             <span className="status-light" />
-            {outline?.nodes?.length || 0} 个页面节点
+            {countOutlineNodes(outline?.nodes)} 个页面节点
           </div>
         </aside>
 
@@ -1316,6 +1584,20 @@ export default function App() {
               <span className="secure-dot" />
               <span>{trimMiddle(address || previewUrl, 70)}</span>
             </div>
+            <div className="viewport-switcher" aria-label="预览尺寸">
+              {(Object.keys(VIEWPORTS) as ViewportPreset[]).map((preset) => (
+                <button
+                  aria-label={VIEWPORTS[preset].label}
+                  className={viewport === preset ? "is-active" : ""}
+                  key={preset}
+                  onClick={() => setViewport(preset)}
+                  title={VIEWPORTS[preset].label}
+                  type="button"
+                >
+                  <Icon name={VIEWPORTS[preset].icon} size={14} />
+                </button>
+              ))}
+            </div>
             <button
               className={`select-toggle ${selectMode ? "is-active" : ""}`}
               onClick={() => setSelectMode((current) => !current)}
@@ -1327,18 +1609,27 @@ export default function App() {
             </button>
           </div>
 
-          <div className="preview-stage">
+          <div className={`preview-stage preview-stage--${viewport}`}>
             {previewUrl && preloadUrl ? (
-              <webview
-                className="site-webview"
-                partition="vibeweb-preview"
-                preload={preloadUrl}
-                ref={(element) => {
-                  webviewRef.current =
-                    element as unknown as ElectronWebviewElement | null;
+              <div
+                className="preview-viewport"
+                style={{
+                  width: VIEWPORTS[viewport].width
+                    ? `${VIEWPORTS[viewport].width}px`
+                    : "100%"
                 }}
-                src={previewUrl}
-              />
+              >
+                <webview
+                  className="site-webview"
+                  partition="vibeweb-preview"
+                  preload={preloadUrl}
+                  ref={(element) => {
+                    webviewRef.current =
+                      element as unknown as ElectronWebviewElement | null;
+                  }}
+                  src={previewUrl}
+                />
+              </div>
             ) : needsInstall ? (
               <div className="preview-message">
                 <span className="preview-message-icon">
@@ -1384,7 +1675,7 @@ export default function App() {
               <p className="eyebrow">Direct Codex</p>
               <h2>告诉我怎么改</h2>
             </div>
-            <span className="selection-counter">{selections.length}/12</span>
+            <span className="selection-counter">{selections.length}/20</span>
           </div>
 
           <section className="selection-section">
@@ -1409,15 +1700,21 @@ export default function App() {
                       <span className="selection-index">{index + 1}</span>
                       <span>
                         <strong>
-                          {selection.text ||
+                          {selection.name ||
+                            selection.text ||
                             selection.ariaLabel ||
                             `<${selection.tag}>`}
                         </strong>
                         <small>
                           {selection.componentStack?.[0]
                             ? `${selection.componentStack[0]} · `
+                            : selection.role
+                              ? `${selection.role} · `
+                              : ""}
+                          {selection.page?.viewport?.width
+                            ? `${selection.page.viewport.width}px · `
                             : ""}
-                          {trimMiddle(selection.selector, 32)}
+                          {trimMiddle(selection.selector, 28)}
                         </small>
                       </span>
                     </button>
@@ -1429,6 +1726,32 @@ export default function App() {
                     >
                       <Icon name="x" size={13} />
                     </button>
+                    <div className="selection-card-actions">
+                      <button
+                        onClick={() => selectRelated(selection, "parent")}
+                        title="把直接父元素加入修改范围"
+                        type="button"
+                      >
+                        父级
+                      </button>
+                      <button
+                        onClick={() => selectRelated(selection, "section")}
+                        title="把最近的 Section 或语义容器加入修改范围"
+                        type="button"
+                      >
+                        整区
+                      </button>
+                      <button
+                        onClick={() => selectRelated(selection, "similar")}
+                        title="选择当前区域中相同标签与样式类的元素"
+                        type="button"
+                      >
+                        同类
+                      </button>
+                      <span title={selection.fingerprint}>
+                        {selection.fingerprint || "context v2"}
+                      </span>
+                    </div>
                   </article>
                 ))
               ) : (
@@ -1444,6 +1767,20 @@ export default function App() {
           </section>
 
           <form className="prompt-form" onSubmit={submitEdit}>
+            <div className="intent-picker" aria-label="任务类型">
+              {EDIT_INTENTS.map((option) => (
+                <button
+                  className={intent === option.id ? "is-active" : ""}
+                  disabled={running}
+                  key={option.id}
+                  onClick={() => setIntent(option.id)}
+                  title={option.hint}
+                  type="button"
+                >
+                  {option.label}
+                </button>
+              ))}
+            </div>
             <div className="prompt-box">
               <textarea
                 disabled={running}
@@ -1460,8 +1797,8 @@ export default function App() {
                 }}
                 placeholder={
                   selections.length
-                    ? "描述你希望这些元素如何变化…"
-                    : "描述一次全局修改，例如“让整体排版更有呼吸感”…"
+                    ? `${EDIT_INTENTS.find((item) => item.id === intent)?.hint}，然后描述期望结果…`
+                    : "描述一次全局任务；也可以先在页面中点选具体元素…"
                 }
                 value={prompt}
               />
@@ -1533,6 +1870,21 @@ export default function App() {
           onClose={() => setShowSnapshots(false)}
           onRestore={restoreSnapshot}
           snapshots={snapshots}
+        />
+      ) : null}
+      {showReview && lastRun ? (
+        <ReviewDrawer
+          onClose={() => setShowReview(false)}
+          onRevert={() => {
+            setShowReview(false);
+            restoreSnapshot(lastRun.before);
+          }}
+          onSnapshots={() => {
+            setShowReview(false);
+            loadSnapshots(project.root);
+            setShowSnapshots(true);
+          }}
+          result={lastRun}
         />
       ) : null}
       {showExport ? (

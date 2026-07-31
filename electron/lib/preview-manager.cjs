@@ -211,9 +211,9 @@ class PreviewManager {
       error.code = "BUILD_SCRIPT_MISSING";
       throw error;
     }
-    if (project.framework.id === "next") {
+    if (["next", "sveltekit"].includes(project.framework.id)) {
       const error = new Error(
-        "Next.js 项目暂不支持一键生成静态发布包，请先使用“源码备份”。"
+        `${project.framework.label} 项目的发布产物取决于服务端或适配器配置，请先使用“源码备份”。`
       );
       error.code = "FRAMEWORK_EXPORT_UNSUPPORTED";
       throw error;
@@ -221,7 +221,7 @@ class PreviewManager {
 
     const { command } = packageCommand(project.packageManager);
     const args = ["run", "build"];
-    if (["vite", "vite-react"].includes(project.framework.id)) {
+    if (project.framework.id.startsWith("vite")) {
       args.push("--", "--base", "./");
     }
 
